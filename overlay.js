@@ -843,6 +843,13 @@
     prevFocus?.focus?.();
   }
 
+  // Switching away from the tab dismisses the panel, like losing focus.
+  if (!IS_WINDOW) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) close();
+    });
+  }
+
   window.__mittyPanel = { open, toggle: () => (host ? close() : open()) };
   open();
 })();
