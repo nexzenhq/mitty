@@ -73,9 +73,10 @@
       --ft: 0px; --fb: 0px;
       max-height: 586px;
       padding-top: 70px; padding-bottom: 60px; scroll-padding: 74px 0 60px;
-      -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent calc(var(--ft) * .6), #000 var(--ft), #000 calc(100% - var(--fb)), transparent calc(100% - var(--fb) * .35));
-      mask-image: linear-gradient(to bottom, transparent 0, transparent calc(var(--ft) * .6), #000 var(--ft), #000 calc(100% - var(--fb)), transparent calc(100% - var(--fb) * .35));
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgba(0,0,0,.12) calc(var(--ft) * .55), #000 var(--ft), #000 calc(100% - var(--fb)), rgba(0,0,0,.45) calc(100% - var(--fb) * .45), transparent 100%);
+      mask-image: linear-gradient(to bottom, transparent 0, rgba(0,0,0,.12) calc(var(--ft) * .55), #000 var(--ft), #000 calc(100% - var(--fb)), rgba(0,0,0,.45) calc(100% - var(--fb) * .45), transparent 100%);
       scrollbar-width: thin; scrollbar-color: var(--chip) transparent;
+      overscroll-behavior: contain;
     }
     li {
       display: flex; align-items: center; gap: 12px;
@@ -769,6 +770,22 @@
     }
   }
 
+  // Let the results list (or action menu) scroll natively; swallow
+  // everything else, including scrolls that would chain past its ends.
+  function blockPageScroll(e) {
+    const path = e.composedPath();
+    const scroller = [menu?.list, list].find((el) => el && path.includes(el));
+    if (scroller && e.type === "wheel") {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const up = e.deltaY < 0 && scroller.scrollTop > 0;
+      const down = e.deltaY > 0 && scroller.scrollTop < max - 1;
+      if (up || down) return;
+    } else if (scroller) {
+      return; // touch: overscroll-behavior stops the chain
+    }
+    e.preventDefault();
+  }
+
   function open() {
     if (host) return;
     prevFocus = document.activeElement;
@@ -791,6 +808,9 @@
     scrim.append(panel);
     root.append(style, scrim);
 
+    // Scroll lock: the page behind never scrolls while the panel is open.
+    scrim.addEventListener("wheel", blockPageScroll, { passive: false });
+    scrim.addEventListener("touchmove", blockPageScroll, { passive: false });
     scrim.addEventListener("mousedown", (e) => {
       if (e.target === scrim) close();
       else if (menu && !menu.el.contains(e.target)) closeMenu();
