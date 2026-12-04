@@ -358,7 +358,8 @@
   let items = [];
   let sel = 0;
   let seq = 0;
-  let timer = null;
+  let busy = false; // a query is in flight
+  let again = false; // input changed while busy
   let prevFocus = null;
   let menu = null; // { el, input, list, actions, shown, sel, item }
 
@@ -483,12 +484,28 @@
     renderFoot();
   }
 
+  // One query in flight at a time: keystrokes during it collapse into a
+  // single follow-up instead of queueing a search each.
   async function refresh() {
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
     const id = ++seq;
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
     const suggestions = chrome.runtime.sendMessage({ type: "suggest", q });
-    const res = await chrome.runtime.sendMessage({ type: "query", q });
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({ type: "query", q });
+    } finally {
+      busy = false;
+      if (again) {
+        again = false;
+        refresh();
+      }
+    }
     if (id !== seq || !host) return;
     items = res || [];
     sel = Math.min(sel, Math.max(items.length - 1, 0));
@@ -676,7 +693,6 @@
     input.value = input.value.replace(/!\S*$/, item.complete);
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
-    clearTimeout(timer);
     refresh();
   }
 
@@ -815,10 +831,9 @@
       if (e.target === scrim) close();
       else if (menu && !menu.el.contains(e.target)) closeMenu();
     });
-    input.addEventListener("input", () => {
-      clearTimeout(timer);
-      timer = setTimeout(refresh, 50);
-    });
+    // No debounce: a query takes ~10ms, and refresh() never runs two at
+    // once, so keystrokes during one collapse into a single follow-up.
+    input.addEventListener("input", refresh);
     root.addEventListener("keydown", onKey);
     root.addEventListener("keyup", (e) => e.stopPropagation());
     root.addEventListener("keypress", (e) => e.stopPropagation());

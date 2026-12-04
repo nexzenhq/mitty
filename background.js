@@ -1,4 +1,4 @@
-importScripts("commands.js", "bangs.js");
+importScripts("commands.js", "bangs.js", "history.js");
 
 const PANEL_W = 720;
 const PANEL_H = 470;
@@ -175,19 +175,24 @@ function hostOf(url) {
   }
 }
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+// Does some word in t start with w?
+function hasWordStart(t, w) {
+  for (let i = t.indexOf(w); i !== -1; i = t.indexOf(w, i + 1)) {
+    if (i === 0 || !WORD_CHAR.test(t[i - 1])) return true;
+  }
+  return false;
+}
+
 // How well the words match: host/title prefix > word start > substring.
-// 0 means some word didn't match at all.
-function textScore(words, title, url) {
-  // Every results page ends in "- Google Search"; don't let that match.
-  const t = (title || "").replace(/ - Google Search$/, "").toLowerCase();
-  const tWords = t.split(/[^\p{L}\p{N}]+/u);
-  const host = hostOf(url);
-  const u = (url || "").toLowerCase();
+// 0 means some word didn't match at all. f comes from textFields().
+function textScore(words, { t, u, host }) {
   let total = 0;
   for (const w of words) {
     if (host.startsWith(w)) total += 4;
     else if (t.startsWith(w)) total += 3.5;
-    else if (tWords.some((x) => x.startsWith(w))) total += 2.5;
+    else if (hasWordStart(t, w)) total += 2.5;
     else if (host.includes(w)) total += 2;
     else if (t.includes(w)) total += 1;
     else if (u.includes(w)) total += 0.3;
@@ -222,7 +227,10 @@ async function query(raw) {
     (t) => t.url && !t.url.startsWith(SELF),
   );
 
-  if (!q) return withIcons(await emptyRows(tabs));
+  if (!q) {
+    loadHistory(); // warm the index while the panel is open
+    return withIcons(await emptyRows(tabs));
+  }
 
   const now = Date.now();
   const cands = new Map();
@@ -238,7 +246,11 @@ async function query(raw) {
     };
     // An open tab wins the row; a bookmark beats plain history.
     if (KIND_BOOST[kind] > KIND_BOOST[c.kind]) c.kind = kind;
-    if (kind === "tab") Object.assign(c, sig.tab);
+    if (kind === "tab") {
+      Object.assign(c, sig.tab);
+      c.f = null; // title may have changed
+    }
+    c.f ??= sig.f;
     c.visits = Math.max(c.visits, sig.visits || 0);
     c.typed = Math.max(c.typed, sig.typed || 0);
     c.last = Math.max(c.last, sig.last || 0);
@@ -246,16 +258,10 @@ async function query(raw) {
   };
 
   const [history, bookmarks] = await Promise.all([
-    chrome.history.search({ text: q, maxResults: 100, startTime: 0 }),
+    searchHistory(q, words),
     chrome.bookmarks.search(q),
   ]);
-  history.forEach((h) =>
-    add(h.url, h.title, "history", {
-      visits: h.visitCount,
-      typed: h.typedCount,
-      last: h.lastVisitTime,
-    }),
-  );
+  history.forEach((h) => add(h.url, h.title, "history", h));
   bookmarks
     .filter((b) => b.url)
     .slice(0, 20)
@@ -278,7 +284,7 @@ async function query(raw) {
 
   const ranked = [...cands.values()]
     .map((c) => {
-      const text = textScore(words, c.title, c.url);
+      const text = textScore(words, (c.f ??= textFields(c.title, c.url)));
       return {
         c,
         text,
