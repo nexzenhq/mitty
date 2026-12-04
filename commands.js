@@ -1,4 +1,4 @@
-// mitty search command entries. Loaded by background.js via importScripts.
+// Mitty Search command entries. Loaded by background.js via importScripts.
 
 const PAGES = [
   ["Settings", "chrome://settings", "⚙", "preferences options"],

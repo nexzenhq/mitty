@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "mitty search - command palette for chrome",
-  "short_name": "mitty search",
+  "name": "Mitty Search - Command Palette for Chrome",
+  "short_name": "Mitty Search",
   "version": "1.7.0",
   "description": "Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.",
   "icons": {
@@ -32,7 +32,7 @@
         "default": "Ctrl+Shift+K",
         "mac": "MacCtrl+Shift+K"
       },
-      "description": "Toggle mitty search"
+      "description": "Toggle Mitty Search"
     }
   },
   "web_accessible_resources": [
