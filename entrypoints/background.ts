@@ -1,0 +1,131 @@
+import { browser, type Browser } from "wxt/browser";
+import { act } from "@/lib/background/actions";
+import { registerBangs } from "@/lib/background/bangs";
+import { newTabGate } from "@/lib/background/commands";
+import { registerHistory } from "@/lib/background/history";
+import {
+  closePopup,
+  isPopupOpen,
+  openPopup,
+  originWindowId,
+  registerPopup,
+  resizePopup,
+} from "@/lib/background/popup";
+import { query, suggest } from "@/lib/background/search";
+import type { Context, Message } from "@/lib/types";
+
+// The overlay script, built from entrypoints/overlay.ts.
+const OVERLAY = "/overlay.js";
+
+// Listeners are registered synchronously in main() so Chrome can wake the
+// worker for them.
+export default defineBackground(() => {
+  registerHistory();
+  registerBangs();
+  registerPopup();
+
+  browser.commands.onCommand.addListener(async (command, tab) => {
+    if (command !== "toggle-panel") return;
+    if (isPopupOpen()) return closePopup();
+    if (!tab) {
+      [tab] = await browser.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+    }
+    if (tab && (await injectOverlay(tab))) return;
+    openPopup(tab?.windowId);
+  });
+
+  // Zen-style "+": the blank tab Chrome creates is closed and the panel
+  // opens over the tab you were on. Enter then opens the result in a new tab.
+  browser.tabs.onCreated.addListener(async (newTab) => {
+    const url = newTab.pendingUrl || newTab.url || "";
+    if (!url.startsWith("chrome://newtab")) return;
+    if (newTabGate.allowNext) {
+      newTabGate.allowNext = false;
+      return;
+    }
+
+    const siblings = await browser.tabs.query({ windowId: newTab.windowId });
+    const [prev] = siblings
+      .filter((t) => t.id !== newTab.id)
+      .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    // New window, or previous page is chrome:// etc: keep Chrome's New Tab.
+    if (!prev?.id || newTab.id == null || !(await canInject(prev))) return;
+
+    await browser.tabs.update(prev.id, { active: true });
+    await browser.tabs.remove(newTab.id);
+    await openOverlay(prev);
+  });
+
+  browser.runtime.onMessage.addListener(
+    (msg: Message, sender: Browser.runtime.MessageSender, reply) => {
+      const ctx: Context = sender.tab
+        ? { windowId: sender.tab.windowId, tabId: sender.tab.id ?? null }
+        : { windowId: originWindowId(), tabId: null };
+      switch (msg.type) {
+        case "query":
+          query(msg.q).then(reply);
+          return true;
+        case "suggest":
+          suggest(msg.q).then(reply);
+          return true;
+        case "act":
+          act(msg.item, msg.action, ctx)
+            .catch(() => {})
+            .then(() => reply(true));
+          return true;
+        case "close":
+          closePopup();
+          return;
+        case "resize":
+          resizePopup(msg.height);
+          return;
+      }
+    },
+  );
+});
+
+async function canInject(tab: Browser.tabs.Tab): Promise<boolean> {
+  if (tab.id == null) return false;
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Open (never toggle) the panel in a tab.
+async function openOverlay(tab: Browser.tabs.Tab) {
+  if (tab.id == null) return;
+  try {
+    const [res] = await browser.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        if (!window.__mittyPanel) return false;
+        window.__mittyPanel.open();
+        return true;
+      },
+    });
+    if (!res?.result) await injectOverlay(tab);
+  } catch {}
+}
+
+async function injectOverlay(tab: Browser.tabs.Tab): Promise<boolean> {
+  if (tab.id == null) return false;
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: [OVERLAY],
+    });
+    return true;
+  } catch {
+    // chrome://, New Tab page, Web Store: fall back to a floating window.
+    return false;
+  }
+}

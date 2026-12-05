@@ -1,0 +1,582 @@
+// The palette UI. Runs injected into pages (entrypoints/overlay.ts) and in
+// the fallback window (entrypoints/panel).
+
+import { browser } from "wxt/browser";
+import type { Item, Kind, Message } from "../types";
+import { actionsFor, type PaletteAction } from "./actions";
+import { GOOGLE_SVG, MITTY_SVG, SEARCH_SVG } from "./icons";
+import { keyLabels, keyMatches } from "./keys";
+import CSS from "./style.css?inline";
+
+declare global {
+  interface Window {
+    __mittyPanel?: { open(): void; toggle(): void };
+  }
+}
+
+const KIND_LABEL: Record<Kind, string> = {
+  tab: "Switch to Tab",
+  bookmark: "Bookmark",
+  history: "",
+  top: "",
+  url: "Open",
+  search: "Search",
+  bang: "Search",
+  bangHint: "Complete",
+  command: "",
+};
+
+function send(msg: { type: "query"; q: string }): Promise<Item[] | undefined>;
+function send(msg: { type: "suggest"; q: string }): Promise<string[]>;
+function send(msg: Message): Promise<unknown>;
+function send(msg: Message): Promise<unknown> {
+  return browser.runtime.sendMessage(msg);
+}
+
+/** Toggles the palette, creating it on the first call in this page. */
+export function startPalette() {
+  if (window.__mittyPanel) {
+    window.__mittyPanel.toggle();
+    return;
+  }
+
+  const IS_WINDOW = location.pathname.endsWith("/panel.html");
+
+  // Set while the palette is open.
+  let host: HTMLElement | null = null;
+  let input!: HTMLInputElement;
+  let list!: HTMLUListElement;
+  let foot!: HTMLDivElement;
+  let panel!: HTMLDivElement;
+
+  let items: Item[] = [];
+  let sel = 0;
+  let seq = 0;
+  let busy = false; // a query is in flight
+  let again = false; // input changed while busy
+  let lastQuery = "";
+  let prevFocus: Element | null = null;
+  let menu: {
+    el: HTMLDivElement;
+    input: HTMLInputElement;
+    list: HTMLUListElement;
+    actions: PaletteAction[];
+    shown: PaletteAction[];
+    sel: number;
+    item: Item | undefined;
+  } | null = null;
+
+  function hostname(url: string | undefined): string {
+    try {
+      return new URL(url ?? "").hostname.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function el<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    cls?: string | null,
+    text?: string | null,
+  ): HTMLElementTagNameMap[K] {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function keysEl(spec: string) {
+    const wrap = el("span", "keys");
+    if (spec) keyLabels(spec).forEach((k) => wrap.append(el("kbd", null, k)));
+    return wrap;
+  }
+
+  function render() {
+    list.replaceChildren();
+    items.forEach((item, i) => {
+      const li = el("li", i === sel ? "on" : "");
+      li.dataset.kind = item.kind;
+
+      const ico = el("span", "ico");
+      if (item.glyph) ico.textContent = item.glyph;
+      else if (item.kind === "search")
+        ico.innerHTML = SEARCH_SVG.replace(/18/g, "13");
+      else if (item.icon) {
+        const img = el("img");
+        img.src = item.icon;
+        img.onerror = () =>
+          ico.replaceChildren((hostname(item.url)[0] || "?").toUpperCase());
+        ico.append(img);
+      } else {
+        ico.textContent = (hostname(item.url)[0] || "?").toUpperCase();
+      }
+
+      const txt = el("span", "txt");
+      if (item.kind === "search") {
+        txt.append(
+          item.title,
+          el("span", "sub", item.suggest ? "  Suggestion" : "  Search"),
+        );
+      } else {
+        txt.append(item.title || item.url || "");
+        const h = item.sub || hostname(item.url);
+        if (h && item.kind !== "url") txt.append(el("span", "sub", ` · ${h}`));
+      }
+
+      const tag = el("span", "tag", item.label || KIND_LABEL[item.kind] || "");
+      tag.append(el("span", "arrow", "→"));
+
+      li.append(ico, txt, tag);
+      li.addEventListener("click", () => {
+        if (menu) return closeMenu();
+        sel = i;
+        runAction(item, actionsFor(item)[0]);
+      });
+      list.append(li);
+    });
+    renderFoot();
+    requestAnimationFrame(updateFade);
+  }
+
+  function renderFoot() {
+    foot.replaceChildren();
+    const item = items[sel];
+    const primary = actionsFor(item)[0];
+    if (primary) {
+      const p = el("span", "hint");
+      p.append(el("span", "primary", primary.title), keysEl("enter"));
+      p.addEventListener("click", () => runAction(item, primary));
+      foot.append(p);
+    }
+    // Always shown; dimmed until there's text to search.
+    {
+      const g = el("span", input.value.trim() ? "hint" : "hint off");
+      const label = el("span", "with-ico", "Search");
+      label.insertAdjacentHTML("beforeend", GOOGLE_SVG);
+      g.title = "Search Google";
+      g.append(label, keysEl("meta+enter"));
+      g.addEventListener("click", () => searchTyped());
+      foot.append(g);
+    }
+    const a = el("span", "hint");
+    a.append(el("span", null, "Actions"), keysEl("meta+k"));
+    a.addEventListener("click", toggleMenu);
+    foot.append(a);
+  }
+
+  // Search the typed text, whatever row is selected.
+  function searchTyped() {
+    const q = input.value.trim();
+    if (q)
+      runAction(
+        { kind: "search", title: q },
+        actionsFor({ kind: "search", title: q })[0],
+      );
+  }
+
+  // Fade grows with distance from each edge. Top covers the search bar
+  // (66px) plus a 44px ramp once you scroll; bottom reaches 150px.
+  function updateFade() {
+    const max = list.scrollHeight - list.clientHeight;
+    const top = list.scrollTop;
+    const ramp = (dist: number, size: number) =>
+      Math.min(Math.max(dist, 0), size);
+    list.style.setProperty("--ft", `${ramp(top * 3, 110)}px`);
+    list.style.setProperty(
+      "--fb",
+      `${max > 1 ? ramp((max - top) * 2, 150) : 0}px`,
+    );
+  }
+
+  function paintSel() {
+    [...list.children].forEach((li, i) => li.classList.toggle("on", i === sel));
+    list.children[sel]?.scrollIntoView({ block: "nearest" });
+    renderFoot();
+  }
+
+  // One query in flight at a time: keystrokes during it collapse into a
+  // single follow-up instead of queueing a search each.
+  async function refresh() {
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    const id = ++seq;
+    const q = input.value;
+    // Local results render at once; Google suggestions merge in after.
+    const suggestions = send({ type: "suggest", q });
+    let res: Item[] | undefined;
+    try {
+      res = await send({ type: "query", q });
+    } finally {
+      busy = false;
+      if (again) {
+        again = false;
+        refresh();
+      }
+    }
+    if (id !== seq || !host) return;
+    items = res || [];
+    sel = Math.min(sel, Math.max(items.length - 1, 0));
+    if (q !== lastQuery) sel = 0;
+    lastQuery = q;
+    render();
+    if (IS_WINDOW) fitWindow();
+
+    const extra = await suggestions.catch(() => []);
+    if (id !== seq || !host || !extra?.length) return;
+    mergeSuggestions(extra);
+  }
+
+  const rowKey = (item: Item | undefined) =>
+    `${item?.kind}|${item?.url || item?.title}`;
+
+  // Suggestions go after your own results, before commands, so rows
+  // above them don't move. The selected row stays selected.
+  function mergeSuggestions(suggested: string[]) {
+    const have = new Set(
+      items
+        .filter((i) => i.kind === "search")
+        .map((i) => i.title.toLowerCase()),
+    );
+    const rows = suggested
+      .filter((t) => !have.has(t.toLowerCase()))
+      .map((t): Item => ({ kind: "search", title: t, suggest: true }));
+    if (!rows.length) return;
+    const keep = rowKey(items[sel]);
+    let at = items.findIndex((i) => i.kind === "command");
+    if (at < 0) at = items.length;
+    items = [...items.slice(0, at), ...rows, ...items.slice(at)];
+    sel = Math.max(
+      items.findIndex((i) => rowKey(i) === keep),
+      0,
+    );
+    render();
+    if (IS_WINDOW) fitWindow();
+  }
+
+  function fitWindow() {
+    requestAnimationFrame(() => {
+      const chromeH = window.outerHeight - window.innerHeight;
+      const h = Math.ceil(panel.offsetHeight);
+      send({ type: "resize", height: h + chromeH });
+    });
+  }
+
+  // ---- Cmd+K action menu ----
+
+  function toggleMenu() {
+    if (menu) closeMenu();
+    else openMenu();
+  }
+
+  function openMenu() {
+    const item = items[sel];
+    const actions = actionsFor(item);
+    if (!actions.length) return;
+
+    const box = el("div", "menu");
+    const title = el("div", "title", item?.title || item?.url || "");
+    const ul = el("ul");
+    const search = el("div", "search");
+    const mInput = el("input");
+    mInput.placeholder = "Search for actions...";
+    mInput.spellcheck = false;
+    search.append(mInput);
+    box.append(title, ul, search);
+    box.addEventListener("mousedown", (e) => e.stopPropagation());
+    // Mount beside the panel, not inside it: a blurred element nested in
+    // another blurred element only blurs its parent, not the page.
+    panel.parentNode?.append(box);
+    const r = panel.getBoundingClientRect();
+    box.style.left = `${r.right - 300 - 10}px`;
+    box.style.bottom = `${window.innerHeight - r.bottom + 58}px`;
+    // Keep the menu inside the panel, even when there are few results.
+    box.style.maxHeight = `${Math.max(panel.clientHeight - 58, 180)}px`;
+
+    const m = (menu = {
+      el: box,
+      input: mInput,
+      list: ul,
+      actions,
+      shown: actions,
+      sel: 0,
+      item,
+    });
+    mInput.addEventListener("input", () => {
+      const q = mInput.value.toLowerCase().trim();
+      m.shown = m.actions.filter((a) => a.title.toLowerCase().includes(q));
+      m.sel = 0;
+      renderMenu();
+    });
+    renderMenu();
+    mInput.focus();
+  }
+
+  function renderMenu() {
+    const m = menu;
+    if (!m) return;
+    m.list.replaceChildren();
+    if (!m.shown.length) {
+      m.list.append(el("div", "empty", "No matching actions"));
+      return;
+    }
+    m.shown.forEach((a, i) => {
+      const li = el("li", i === m.sel ? "on" : "");
+      li.append(
+        el("span", "glyph", a.glyph),
+        el("span", "txt", a.title),
+        keysEl(a.keys),
+      );
+      li.addEventListener("mousemove", () => {
+        if (m.sel !== i) {
+          m.sel = i;
+          paintMenu();
+        }
+      });
+      li.addEventListener("click", () => runAction(m.item, a));
+      m.list.append(li);
+    });
+  }
+
+  function paintMenu() {
+    const m = menu;
+    if (!m) return;
+    [...m.list.children].forEach((li, i) =>
+      li.classList.toggle("on", i === m.sel),
+    );
+    m.list.children[m.sel]?.scrollIntoView({ block: "nearest" });
+  }
+
+  function closeMenu() {
+    if (!menu) return;
+    menu.el.remove();
+    menu = null;
+    input?.focus();
+  }
+
+  // ---- running actions ----
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {}
+    const ta = el("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+    document.documentElement.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+
+  async function runAction(
+    item: Item | undefined,
+    action: PaletteAction | undefined,
+  ) {
+    if (!item || !action) return;
+    if (action.id === "complete") {
+      completeBang(item);
+      return;
+    }
+    if (action.id === "copy") {
+      await copy(action.text || "");
+      close();
+      return;
+    }
+    if (action.stay) {
+      await send({ type: "act", item, action: action.id });
+      closeMenu();
+      refresh();
+      return;
+    }
+    close({ silent: true });
+    await send({ type: "act", item, action: action.id });
+    // Fallback window: close it if the action didn't already.
+    if (IS_WINDOW) send({ type: "close" });
+  }
+
+  // Swap the trailing "!y" for the chosen "!yt ", Raycast-style.
+  function completeBang(item: Item) {
+    closeMenu();
+    input.value = input.value.replace(/!\S*$/, item.complete ?? "");
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    refresh();
+  }
+
+  // Any action shortcut works whether or not the menu is open.
+  function shortcutFor(
+    e: KeyboardEvent,
+  ): [Item | undefined, PaletteAction] | null {
+    const item = menu ? menu.item : items[sel];
+    const action = actionsFor(item).find(
+      (a) => a.keys && keyMatches(a.keys, e),
+    );
+    return action ? [item, action] : null;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (!host) return;
+    e.stopPropagation();
+
+    // Cmd+Enter: always search the typed text, whatever row is selected.
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.key === "Enter") {
+      e.preventDefault();
+      searchTyped();
+      return;
+    }
+
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.code === "KeyK") {
+      e.preventDefault();
+      toggleMenu();
+      return;
+    }
+
+    // Tab completes the selected bang hint, or the first one shown.
+    if (
+      !menu &&
+      e.key === "Tab" &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.ctrlKey
+    ) {
+      e.preventDefault();
+      const hint =
+        items[sel]?.kind === "bangHint"
+          ? items[sel]
+          : items.find((i) => i.kind === "bangHint");
+      if (hint) completeBang(hint);
+      return;
+    }
+
+    if (menu) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMenu();
+      } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
+        e.preventDefault();
+        menu.sel = Math.min(menu.sel + 1, menu.shown.length - 1);
+        paintMenu();
+      } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
+        e.preventDefault();
+        menu.sel = Math.max(menu.sel - 1, 0);
+        paintMenu();
+      } else if (e.key === "Enter" && !e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        runAction(menu.item, menu.shown[menu.sel]);
+      } else {
+        const hit = shortcutFor(e);
+        if (hit) {
+          e.preventDefault();
+          runAction(...hit);
+        }
+      }
+      return;
+    }
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
+      e.preventDefault();
+      sel = Math.min(sel + 1, items.length - 1);
+      paintSel();
+    } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
+      e.preventDefault();
+      sel = Math.max(sel - 1, 0);
+      paintSel();
+    } else {
+      const hit = shortcutFor(e);
+      if (hit) {
+        e.preventDefault();
+        runAction(...hit);
+      }
+    }
+  }
+
+  // Let the results list (or action menu) scroll natively; swallow
+  // everything else, including scrolls that would chain past its ends.
+  function blockPageScroll(e: Event) {
+    const path = e.composedPath();
+    const scroller = [menu?.list, list].find((s) => s && path.includes(s));
+    if (scroller && e instanceof WheelEvent) {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      const up = e.deltaY < 0 && scroller.scrollTop > 0;
+      const down = e.deltaY > 0 && scroller.scrollTop < max - 1;
+      if (up || down) return;
+    } else if (scroller) {
+      return; // touch: overscroll-behavior stops the chain
+    }
+    e.preventDefault();
+  }
+
+  function open() {
+    if (host) return;
+    prevFocus = document.activeElement;
+    host = el("mitty-panel" as "div");
+    const root = host.attachShadow({ mode: "open" });
+    const style = el("style", null, CSS);
+    const scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
+    panel = el("div", "panel");
+    const bar = el("div", "bar");
+    bar.innerHTML = MITTY_SVG;
+    input = el("input");
+    input.placeholder = "Search, enter address, !bang, or > for commands";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    list = el("ul", "results");
+    list.addEventListener("scroll", updateFade, { passive: true });
+    foot = el("div", "foot");
+    bar.append(input);
+    panel.append(bar, list, foot);
+    scrim.append(panel);
+    root.append(style, scrim);
+
+    // Scroll lock: the page behind never scrolls while the panel is open.
+    scrim.addEventListener("wheel", blockPageScroll, { passive: false });
+    scrim.addEventListener("touchmove", blockPageScroll, { passive: false });
+    scrim.addEventListener("mousedown", (e) => {
+      if (e.target === scrim) close();
+      else if (menu && !menu.el.contains(e.target as Node)) closeMenu();
+    });
+    // No debounce: a query takes ~10ms, and refresh() never runs two at
+    // once, so keystrokes during one collapse into a single follow-up.
+    input.addEventListener("input", refresh);
+    root.addEventListener("keydown", (e) => onKey(e as KeyboardEvent));
+    root.addEventListener("keyup", (e) => e.stopPropagation());
+    root.addEventListener("keypress", (e) => e.stopPropagation());
+
+    (document.body || document.documentElement).append(host);
+    requestAnimationFrame(() => input.focus());
+    refresh();
+  }
+
+  function close({ silent = false } = {}) {
+    if (!host) return;
+    host.remove();
+    host = null;
+    menu = null;
+    lastQuery = "";
+    sel = 0;
+    if (IS_WINDOW) {
+      if (silent) return;
+      send({ type: "close" });
+      return;
+    }
+    (prevFocus as HTMLElement | null)?.focus?.();
+  }
+
+  // Switching away from the tab dismisses the panel, like losing focus.
+  if (!IS_WINDOW) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) close();
+    });
+  }
+
+  window.__mittyPanel = { open, toggle: () => (host ? close() : open()) };
+  open();
+}

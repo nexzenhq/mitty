@@ -1,0 +1,356 @@
+/* Palette styles, injected into the shadow root. The fallback window adds
+   .window to .scrim. */
+:host {
+  all: initial;
+}
+* {
+  box-sizing: border-box;
+}
+.scrim {
+  --bg: rgba(18, 18, 20, 0.78);
+  --fg: #f2f2f2;
+  --muted: #a3a3a3;
+  --line: rgba(255, 255, 255, 0.12);
+  --hover: rgba(255, 255, 255, 0.09);
+  --hover-soft: rgba(255, 255, 255, 0.045);
+  --chip: rgba(255, 255, 255, 0.12);
+  --menu: rgba(34, 34, 38, 0.72);
+  --kbd-line: rgba(255, 255, 255, 0.32);
+  --pill-fg: rgba(255, 255, 255, 0.78);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 18vh;
+  background: rgba(0, 0, 0, 0.08);
+  font:
+    15px/1.3 -apple-system,
+    BlinkMacSystemFont,
+    "Inter",
+    system-ui,
+    sans-serif;
+  animation: fade 0.12s ease-out;
+}
+.scrim.window {
+  padding-top: 0;
+  background: transparent;
+}
+@media (prefers-color-scheme: light) {
+  .scrim {
+    --bg: rgba(250, 250, 250, 0.66);
+    --fg: #1a1a1a;
+    --muted: #6b6b6b;
+    --line: rgba(0, 0, 0, 0.08);
+    --hover: rgba(0, 0, 0, 0.05);
+    --hover-soft: rgba(0, 0, 0, 0.025);
+    --chip: rgba(0, 0, 0, 0.08);
+    --menu: rgba(244, 244, 246, 0.86);
+    --kbd-line: rgba(0, 0, 0, 0.16);
+    --pill-fg: rgba(0, 0, 0, 0.62);
+  }
+}
+.panel {
+  position: relative;
+  width: min(800px, calc(100vw - 32px));
+  background: var(--bg);
+  color: var(--fg);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.2),
+    0 10px 28px rgba(0, 0, 0, 0.25),
+    0 24px 60px rgba(0, 0, 0, 0.25);
+  border-radius: 20px;
+  animation: pop 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.window .panel {
+  width: 100vw;
+  border: none;
+  background: #1e1e20;
+  border-radius: 0;
+}
+/* Raycast: no divider; the list scrolls up under the search bar. */
+.bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: 66px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bar svg {
+  flex: none;
+  color: var(--muted);
+}
+input {
+  all: unset;
+  flex: 1;
+  font-size: 21px;
+  color: var(--fg);
+  caret-color: var(--fg);
+}
+input::placeholder {
+  color: var(--muted);
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 7px;
+  max-height: 480px;
+  overflow-y: auto;
+}
+/* Raycast-style scroll list: edges fade out (skiper87 scroll-fade),
+   and the footer floats over the bottom fade. --ft/--fb set from JS. */
+ul.results {
+  --ft: 0px;
+  --fb: 0px;
+  max-height: 586px;
+  padding-top: 70px;
+  padding-bottom: 60px;
+  scroll-padding: 74px 0 60px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, 0.12) calc(var(--ft) * 0.55),
+    #000 var(--ft),
+    #000 calc(100% - var(--fb)),
+    rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, 0.12) calc(var(--ft) * 0.55),
+    #000 var(--ft),
+    #000 calc(100% - var(--fb)),
+    rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
+    transparent 100%
+  );
+  scrollbar-width: thin;
+  scrollbar-color: var(--chip) transparent;
+  overscroll-behavior: contain;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 16px;
+}
+li.on {
+  background: var(--hover);
+}
+/* Hover is a softer highlight; it never moves the selection (Raycast). */
+ul.results li:hover:not(.on) {
+  background: var(--hover-soft);
+}
+.foot .hint.off {
+  opacity: 0.45;
+  cursor: default;
+}
+.ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--chip);
+  color: var(--fg);
+  overflow: hidden;
+}
+.ico img {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.txt {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub {
+  color: var(--muted);
+}
+.tag {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  opacity: 0;
+}
+li.on .tag,
+li[data-kind="tab"] .tag {
+  opacity: 1;
+}
+.arrow {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--chip);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+
+/* Action hints float straight on the bottom fade; outlined keycaps. */
+.foot {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 40px;
+  font-size: 13px;
+  color: var(--pill-fg);
+}
+.foot .hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.foot .keys {
+  gap: 3px;
+}
+.foot kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid var(--kbd-line);
+  color: var(--pill-fg);
+  font-size: 11px;
+}
+.foot .primary {
+  color: var(--fg);
+  font-weight: 500;
+}
+.foot .with-ico {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.foot .with-ico svg {
+  display: block;
+}
+.keys {
+  display: flex;
+  gap: 4px;
+}
+kbd {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--muted);
+  font:
+    500 12px/1 -apple-system,
+    BlinkMacSystemFont,
+    system-ui,
+    sans-serif;
+}
+
+.menu {
+  position: fixed;
+  width: 300px;
+  z-index: 1;
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  background: var(--menu);
+  color: var(--fg);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 30px 80px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  animation: pop 0.12s ease-out;
+}
+.menu .title {
+  padding: 10px 14px 4px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 320px;
+  padding: 4px 6px 6px;
+}
+.menu li {
+  padding: 6px 9px;
+  border-radius: 9px;
+  gap: 9px;
+  font-size: 13.5px;
+}
+.menu kbd {
+  min-width: 19px;
+  height: 19px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+.menu li + li {
+  margin-top: 1px;
+}
+.menu .glyph {
+  width: 18px;
+  flex: none;
+  text-align: center;
+  color: var(--muted);
+}
+.menu .empty {
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.menu .search {
+  border-top: 1px solid var(--line);
+  padding: 9px 14px;
+}
+.menu .search input {
+  font-size: 13px;
+  width: 100%;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}

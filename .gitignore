@@ -1,5 +1,9 @@
 .DS_Store
+node_modules/
+.output/
+.wxt/
+.env*
+stats.html
 *.zip
 *.crx
 *.pem
-node_modules/
