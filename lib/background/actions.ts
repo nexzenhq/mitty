@@ -3,7 +3,7 @@
 import { browser } from "wxt/browser";
 import type { ActionId, Context, Item } from "../types";
 import { runCommand } from "./commands";
-import { forgetHistory } from "./history";
+import { removeHistory } from "./history";
 import { closePopup } from "./popup";
 
 async function open(item: Item, inPlace: boolean, ctx: Context) {
@@ -79,8 +79,7 @@ export async function act(
       return browser.windows.create({ url: item.url, incognito: true });
     case "remove-history":
       if (!item.url) return;
-      forgetHistory(item.url);
-      return browser.history.deleteUrl({ url: item.url });
+      return removeHistory(item.url);
     case "bookmark": {
       if (!item.url) return;
       const existing = await browser.bookmarks.search({ url: item.url });
