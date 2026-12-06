@@ -21,30 +21,97 @@ interface Usage {
 const STORE_KEY = "usage";
 const MAX_ITEMS = 500;
 const MAX_QUERIES = 500;
+const PICKS_PER_QUERY = 5;
 const MAX_QUERY_LEN = 40;
+// Picks made close together are saved in one write.
+const SAVE_DELAY = 1000;
 // A pick a month old counts about a third as much as one made today.
 const HALF_LIFE = 20 * DAY;
+const MIN = 60 * 1000;
 
 // Keys are typed text ("__proto__", "constructor"), so every map has no
-// prototype. Storage round-trips drop that, hence `bare` on load.
+// prototype.
 const bare = <T>(o: Record<string, T> = {}): Record<string, T> =>
   Object.assign(Object.create(null), o);
 
 let usage: Usage = { items: bare(), picks: bare() };
 let loaded: Promise<void> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * On disk, each URL or command key is written once in `keys` and referenced
+ * by index, and times are in minutes. A full store (500 items, 500 queries x
+ * 5 picks) stays around 100-150 kB instead of megabytes.
+ */
+type Row = [key: number, n: number, lastMin: number];
+interface Stored {
+  v: 2;
+  keys: string[];
+  items: Row[];
+  picks: [query: string, rows: Row[]][];
+}
+
+function pack(u: Usage): Stored {
+  const keys: string[] = [];
+  const index = new Map<string, number>();
+  const row = (key: string, { n, last }: Use): Row => {
+    let i = index.get(key);
+    if (i === undefined) {
+      i = keys.push(key) - 1;
+      index.set(key, i);
+    }
+    return [i, n, Math.round(last / MIN)];
+  };
+  return {
+    v: 2,
+    keys,
+    items: Object.entries(u.items).map(([k, use]) => row(k, use)),
+    picks: Object.entries(u.picks).map(([q, m]) => [
+      q,
+      Object.entries(m).map(([k, use]) => row(k, use)),
+    ]),
+  };
+}
+
+function unpack(s: Stored): Usage {
+  const out: Usage = { items: bare(), picks: bare() };
+  const fill = (map: Record<string, Use>, rows: Row[]) => {
+    for (const [i, n, lastMin] of rows) {
+      const key = s.keys[i];
+      if (key !== undefined) map[key] = { n, last: lastMin * MIN };
+    }
+  };
+  fill(out.items, s.items);
+  for (const [q, rows] of s.picks) fill((out.picks[q] = bare()), rows);
+  return out;
+}
 
 export function loadUsage(): Promise<void> {
   loaded ??= browser.storage.local
     .get(STORE_KEY)
     .then((s) => {
-      const u = s[STORE_KEY] as Usage | undefined;
-      if (!u?.items || !u.picks) return;
-      const picks = bare<Record<string, Use>>();
-      for (const [q, m] of Object.entries(u.picks)) picks[q] = bare(m);
-      usage = { items: bare(u.items), picks };
+      const u = s[STORE_KEY] as Stored | Usage | undefined;
+      if (!u) return;
+      if ("v" in u && u.v === 2) {
+        usage = unpack(u);
+      } else if ("items" in u && u.picks) {
+        // First version stored the maps as is.
+        const old = u as Usage;
+        const picks = bare<Record<string, Use>>();
+        for (const [q, m] of Object.entries(old.picks)) picks[q] = bare(m);
+        usage = { items: bare(old.items), picks };
+      }
     })
     .catch(() => {});
   return loaded;
+}
+
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    browser.storage.local.set({ [STORE_KEY]: pack(usage) }).catch(() => {});
+  }, SAVE_DELAY);
 }
 
 /** Identity of an item across result kinds; null for rows that never learn. */
@@ -92,11 +159,11 @@ export async function recordUse(raw: string, item: Item): Promise<void> {
   if (key !== "search") bump(usage.items, key, now);
   if (q) {
     bump((usage.picks[q] ??= bare()), key, now);
-    prune(usage.picks[q]!, 20, lastUse);
+    prune(usage.picks[q]!, PICKS_PER_QUERY, lastUse);
   }
   prune(usage.items, MAX_ITEMS, lastUse);
   prune(usage.picks, MAX_QUERIES, latestPick);
-  await browser.storage.local.set({ [STORE_KEY]: usage }).catch(() => {});
+  scheduleSave();
 }
 
 /** Overall use, decayed: 0 for never used, about 1 per recent use (log). */
