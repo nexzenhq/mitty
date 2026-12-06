@@ -1,0 +1,161 @@
+{
+  "title": "Learned ranking: main vs learned-ranking, and the usage save fix",
+  "date": "2026-12-06",
+  "format": "Timings in ms as [p50, p95, max, n]. p50 is the median; p95 uses nearest rank. Lower is better. null means unavailable.",
+  "builds": {
+    "main": { "label": "origin/main", "commit": "54ad994" },
+    "branch": {
+      "label": "learned-ranking, first usage format",
+      "commit": "668bf6a"
+    },
+    "save-fix": {
+      "label": "learned-ranking, compact usage + batched saves",
+      "commit": "f9193b1"
+    },
+    "prune-fix": {
+      "label": "learned-ranking, keep the pick just made",
+      "commit": "0032237"
+    }
+  },
+  "environment": {
+    "browser": "Playwright Chromium 159.0.8154.6, headful",
+    "os": "Windows",
+    "gpu": "NVIDIA GeForce GTX 1050 Ti",
+    "display": "1920x1080 at 165 Hz",
+    "viewport": "1440x900",
+    "dataset": {
+      "historyRowsIndexed": 15229,
+      "urls": 18271,
+      "visits": 46038,
+      "bookmarks": 136
+    },
+    "sessions": "6 per variant, 8 samples per scenario per session, variant order rotated",
+    "saturatedUsage": "500 items, 500 queries; 20 picks per query before f9193b1, 5 after. Query prefixes overlap the test queries.",
+    "notes": "Profiles seeded with copies of a real History and Bookmarks. Instrumented copies only. No URLs or titles recorded. The f9193b1 and 0032237 runs recreated the seed from the same profile (one more URL, three more visits)."
+  },
+  "definitions": {
+    "local": "Final input event to the first results-list mutation with that query rendered.",
+    "worker": "Query message listener entry to reply. After restart includes the cold usage read.",
+    "open": "In-page open() to focused input with rows rendered plus two animation frames. No rows after 300 ms counts as a failure.",
+    "used": "Used message listener entry to recordUse completion. Before f9193b1 this awaited the storage write; after, it only updates memory.",
+    "write": "Debounced save: pack() through storage.local.set completion."
+  },
+  "verdict": "No meaningful search latency regression. Learned ranking costs at most about 5 ms p95 in the worker for `github` at saturation; keystroke-to-results p95 stays at or under 47 ms everywhere. The first usage format cost 116 ms p95 per pick and 1.58 MB; the compact format costs 0.4 ms per pick plus a batched 14 ms p50 write, at 123 kB. Reopen with an empty query rendered nothing on main in 48 of 48 tries and rendered every time on the branch.",
+  "search": {
+    "rows": [
+      {
+        "scenario": "Local `github`",
+        "main": [8.3, 35.6, 51.4, 48],
+        "branch-empty": [9.15, 32.9, 48.3, 48],
+        "branch-saturated": [8.95, 21.3, 44, 48]
+      },
+      {
+        "scenario": "Local `react hooks`",
+        "main": [7.7, 32, 123.7, 48],
+        "branch-empty": [7.6, 31.6, 36.2, 48],
+        "branch-saturated": [7.6, 27.9, 36.7, 48]
+      },
+      {
+        "scenario": "Local `a`",
+        "main": [11.65, 43.9, 47.5, 48],
+        "branch-empty": [12.3, 46.6, 50.8, 48],
+        "branch-saturated": [10.8, 46.9, 49.6, 48]
+      },
+      {
+        "scenario": "Local `newta`",
+        "main": [6.85, 31.5, 36.3, 48],
+        "branch-empty": [7.05, 31.8, 39.4, 48],
+        "branch-saturated": [7.3, 21.6, 39, 48]
+      },
+      {
+        "scenario": "Local fast typing, 5 ms/key",
+        "main": [6.7, 20.2, 33.5, 48],
+        "branch-empty": [6.5, 16.3, 32.5, 48],
+        "branch-saturated": [6.6, 13.4, 18, 48]
+      },
+      {
+        "scenario": "Worker `github`",
+        "main": [5.9, 22.4, 25.2, 48],
+        "branch-empty": [9, 25.1, 28.4, 48],
+        "branch-saturated": [6.1, 27.4, 31.5, 48],
+        "save-fix-saturated": [5.4, 27, 30.7, 48]
+      },
+      {
+        "scenario": "Worker `a`",
+        "main": [8.35, 19.1, 36.2, 48],
+        "branch-empty": [8.75, 35.4, 38.4, 48],
+        "branch-saturated": [7.95, 16.1, 25.6, 48]
+      },
+      {
+        "scenario": "Worker `newta`",
+        "main": [4.6, 7.9, 10.6, 48],
+        "branch-empty": [4.7, 19.2, 23.9, 48],
+        "branch-saturated": [5.4, 8.1, 14, 48]
+      },
+      {
+        "scenario": "Worker after restart",
+        "main": [266.75, 336.1, 367, 48],
+        "branch-empty": [264.35, 282.5, 292.5, 48],
+        "branch-saturated": [269.7, 314, 424.2, 48]
+      },
+      {
+        "scenario": "Worker `>`",
+        "main": [0.3, 0.4, 0.5, 48],
+        "branch-empty": [0.3, 0.6, 1.3, 48],
+        "branch-saturated": [0.4, 0.5, 0.6, 48]
+      },
+      {
+        "scenario": "Worker `>set`",
+        "main": [0.35, 0.5, 0.6, 48],
+        "branch-empty": [0.4, 0.7, 1.2, 48],
+        "branch-saturated": [0.3, 0.5, 0.8, 48]
+      },
+      {
+        "scenario": "Reopen, empty query, rows shown",
+        "main": "0 of 48 rendered",
+        "branch-empty": [14.15, 17.8, 23.1, 48],
+        "branch-saturated": [14.45, 17.1, 19.2, 48]
+      }
+    ]
+  },
+  "usageSave": {
+    "rows": [
+      {
+        "metric": "Stored value at saturation, kB",
+        "branch": 1584.18,
+        "save-fix": 122.65,
+        "prune-fix": 122.66
+      },
+      {
+        "metric": "`used` handler",
+        "branch": [97.3, 116.4, 119.2, 48],
+        "save-fix": [0.2, 0.5, 1, 48],
+        "prune-fix": [0.2, 0.4, 1.7, 48]
+      },
+      {
+        "metric": "Debounced write",
+        "branch": null,
+        "save-fix": [14.2, 30.1, 58.7, 48],
+        "prune-fix": [13.9, 44.6, 63.3, 48]
+      },
+      {
+        "metric": "Cold query, first-format store",
+        "branch": [269.7, 314, 424.2, 48],
+        "save-fix": [267.7, 309.1, 336.4, 48],
+        "prune-fix": null
+      }
+    ],
+    "checks": {
+      "batching": "5 picks within 24 ms produce 1 write, 6/6 (f9193b1)",
+      "migration": "First-format 500 x 20 store loads 48/48; next save writes 2,500 picks, 122.66 kB (0032237)",
+      "rankingSaturated": "f9193b1: 3/6, a just-made pick was pruned when stored times were rounded up. 0032237: 6/6",
+      "roundingProbe": "Stored times 29 s ahead: new query dropped on f9193b1, kept on 0032237"
+    }
+  },
+  "gaps": [
+    "One machine, one GPU, 165 Hz display; 48 samples per scenario, so p95 still moves with machine noise. The write p95 going from 30.1 to 44.6 ms between f9193b1 and 0032237 has the same p50 and no change to the write path.",
+    "The empty-usage worker `a` and `newta` p95 spikes vanish at saturation and `a` skips the prefix scan, so they read as tail noise rather than learning cost.",
+    "Synthetic saturated picks model load, not a real learning distribution.",
+    "No fresh main baseline in the save-fix runs; compare them to the first run's main only loosely."
+  ]
+}
