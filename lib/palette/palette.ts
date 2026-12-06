@@ -288,13 +288,10 @@ export function startPalette() {
       .map((t): Item => ({ kind: "search", title: t, suggest: true }));
     if (!rows.length) return;
     const keep = rowKey(items[sel]);
-    // Promoted commands (views, New Tab) sit above the typed query row;
-    // only look for the trailing command block after it.
-    const typed = items.findIndex((i) => i.kind === "search");
-    let at = items.findIndex(
-      (i, n) => n > typed && i.kind === "command" && !i.id?.startsWith("mode:"),
-    );
-    if (at < 0) at = items.length;
+    // Commands can sit anywhere above (views, New Tab, learned picks); the
+    // trailing block starts after the last row that isn't a command.
+    let at = items.length;
+    while (at > 0 && items[at - 1]?.kind === "command") at--;
     items = [...items.slice(0, at), ...rows, ...items.slice(at)];
     sel = Math.max(
       items.findIndex((i) => rowKey(i) === keep),
@@ -427,7 +424,10 @@ export function startPalette() {
     if (!item || !action) return;
     // Learn what was opened for this query (root list only, see usage.ts).
     if (!scope && OPENS.has(action.id)) {
-      send({ type: "used", item, q: lastQuery });
+      // The typed-query row can run before its results arrive; its own
+      // text is the query then, not the last one shown.
+      const q = item.kind === "search" ? item.title : lastQuery;
+      send({ type: "used", item, q });
     }
     if (action.id === "open" && item.id?.startsWith("mode:")) {
       closeMenu();

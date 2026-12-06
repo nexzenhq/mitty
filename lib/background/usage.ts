@@ -25,7 +25,12 @@ const MAX_QUERY_LEN = 40;
 // A pick a month old counts about a third as much as one made today.
 const HALF_LIFE = 20 * DAY;
 
-let usage: Usage = { items: {}, picks: {} };
+// Keys are typed text ("__proto__", "constructor"), so every map has no
+// prototype. Storage round-trips drop that, hence `bare` on load.
+const bare = <T>(o: Record<string, T> = {}): Record<string, T> =>
+  Object.assign(Object.create(null), o);
+
+let usage: Usage = { items: bare(), picks: bare() };
 let loaded: Promise<void> | null = null;
 
 export function loadUsage(): Promise<void> {
@@ -33,7 +38,10 @@ export function loadUsage(): Promise<void> {
     .get(STORE_KEY)
     .then((s) => {
       const u = s[STORE_KEY] as Usage | undefined;
-      if (u?.items && u.picks) usage = u;
+      if (!u?.items || !u.picks) return;
+      const picks = bare<Record<string, Use>>();
+      for (const [q, m] of Object.entries(u.picks)) picks[q] = bare(m);
+      usage = { items: bare(u.items), picks };
     })
     .catch(() => {});
   return loaded;
@@ -83,7 +91,7 @@ export async function recordUse(raw: string, item: Item): Promise<void> {
   const q = normQuery(raw);
   if (key !== "search") bump(usage.items, key, now);
   if (q) {
-    bump((usage.picks[q] ??= {}), key, now);
+    bump((usage.picks[q] ??= bare()), key, now);
     prune(usage.picks[q]!, 20, lastUse);
   }
   prune(usage.items, MAX_ITEMS, lastUse);
