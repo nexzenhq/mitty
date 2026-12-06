@@ -6,15 +6,15 @@ Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` c
 
 ## Development
 
-Built with [WXT](https://wxt.dev) and TypeScript. Requires Node 22+ and pnpm.
+Built with [WXT](https://wxt.dev) and TypeScript. Requires Node 22+ and Bun.
 
 ```sh
-pnpm install
-pnpm dev        # opens Chrome with the extension loaded and hot reload
-pnpm build      # production build in .output/chrome-mv3
-pnpm zip        # store-ready zip in .output/
-pnpm compile    # type check
-pnpm format     # prettier
+bun install
+bun run dev        # opens Chrome with the extension loaded and hot reload
+bun run build      # production build in .output/chrome-mv3
+bun run zip        # store-ready zip in .output/
+bun run compile    # type check
+bun run format     # prettier
 ```
 
 To load a build by hand, open `chrome://extensions`, enable Developer mode, click "Load unpacked" and pick `.output/chrome-mv3`.
