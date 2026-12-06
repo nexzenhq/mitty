@@ -50,9 +50,12 @@ export type ActionId =
   | "bookmark"
   | "ext-details";
 
+/** A sub-view that searches one source only, opened by a "mode:" command. */
+export type Scope = "bookmarks" | "history";
+
 /** Messages the palette sends to the background worker. */
 export type Message =
-  | { type: "query"; q: string }
+  | { type: "query"; q: string; scope?: Scope }
   | { type: "suggest"; q: string }
   | { type: "act"; item: Item; action: ActionId }
   | { type: "close" }

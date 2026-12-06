@@ -1,11 +1,13 @@
 // Builds the result list for a query, plus live Google suggestions.
 
 import { browser, type Browser } from "wxt/browser";
-import type { Item } from "../types";
+import type { Item, Scope } from "../types";
 import { bangRows } from "./bangs";
+import { searchBookmarks } from "./bookmarks";
 import { findCommands } from "./commands";
-import { loadHistory, searchHistory } from "./history";
+import { loadHistory, recentHistory, searchHistory } from "./history";
 import {
+  DAY,
   frecency,
   hostOf,
   matches,
@@ -15,6 +17,7 @@ import {
 } from "./ranking";
 
 const RESULTS = 14;
+const SCOPED_RESULTS = 100;
 
 type RankedKind = "tab" | "bookmark" | "history";
 const KIND_BOOST: Record<RankedKind, number> = {
@@ -153,7 +156,21 @@ export async function query(raw: string): Promise<Item[]> {
 
   // What you typed goes first (like Chrome), unless it's an address or a
   // single word that is the start of a site's hostname ("git" -> github).
-  const rows: Item[] = [];
+  // "hist" or "search book": the matching view is the top result, like
+  // Raycast. "search" alone isn't enough; it must name the source.
+  const views =
+    q.length >= 3
+      ? commands.filter((c) => {
+          if (!c.id?.startsWith("mode:")) return false;
+          const parts = c.title.toLowerCase().split(" ");
+          const source = parts[parts.length - 1] ?? "";
+          return (
+            words.every((w) => parts.some((p) => p.startsWith(w))) &&
+            words.some((w) => source.startsWith(w))
+          );
+        })
+      : [];
+  const rows: Item[] = [...views];
   const url = toUrl(q);
   const [first] = ranked;
   if (url) rows.push({ kind: "url", title: url, url });
@@ -177,9 +194,57 @@ export async function query(raw: string): Promise<Item[]> {
   rows.push(
     ...ranked.filter((r) => !url || !same(r.url, url)).slice(0, RESULTS),
   );
-  if (q.length >= 2) rows.push(...commands.slice(0, 4));
+  if (q.length >= 2) {
+    const shown = new Set(rows);
+    rows.push(...commands.filter((c) => !shown.has(c)).slice(0, 4));
+  }
 
   return withIcons(rows);
+}
+
+/** Results inside the "Search Bookmarks" or "Search History" view. */
+export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
+  const q = (raw || "").trim();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const self = selfUrl();
+  if (scope === "bookmarks") {
+    const hits = await searchBookmarks(words, SCOPED_RESULTS);
+    return withIcons(
+      hits
+        .filter((b) => !b.url.startsWith(self))
+        .map((b) => ({
+          kind: "bookmark",
+          title: b.title,
+          url: b.url,
+          sub: [hostOf(b.url), b.path].filter(Boolean).join(" · "),
+        })),
+    );
+  }
+  const hits = q
+    ? (await searchHistory(q, words)).slice(0, SCOPED_RESULTS)
+    : await recentHistory(SCOPED_RESULTS);
+  const now = Date.now();
+  return withIcons(
+    hits
+      .filter((h) => h.url && !h.url.startsWith(self))
+      .map((h) => ({
+        kind: "history",
+        title: h.title || h.url,
+        url: h.url,
+        sub: [hostOf(h.url), ago(h.last, now)].filter(Boolean).join(" · "),
+      })),
+  );
+}
+
+function ago(t: number, now: number): string {
+  if (!t) return "";
+  const min = Math.max(0, Math.round((now - t) / 60000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min}m ago`;
+  if (min < 60 * 24) return `${Math.round(min / 60)}h ago`;
+  const days = Math.round((now - t) / DAY);
+  if (days < 30) return `${days}d ago`;
+  return new Date(t).toLocaleDateString();
 }
 
 // Empty query: top sites, then recent tabs.

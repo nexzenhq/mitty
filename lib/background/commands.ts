@@ -78,6 +78,22 @@ const ACTIONS: Item[] = (
   label: "Run",
 }));
 
+// Open a sub-view of the palette that searches one source. The palette
+// handles these itself; they never reach runCommand.
+const VIEWS: Item[] = (
+  [
+    ["bookmarks", "Search Bookmarks", "★", "favorites saved folders"],
+    ["history", "Search History", "↺", "visited recent past"],
+  ] as const
+).map(([id, title, glyph, keywords]) => ({
+  kind: "command",
+  id: `mode:${id}`,
+  title,
+  glyph,
+  keywords,
+  label: "Open",
+}));
+
 async function extensionCommands(): Promise<Item[]> {
   const all = await browser.management.getAll();
   return all
@@ -96,7 +112,7 @@ async function extensionCommands(): Promise<Item[]> {
 
 export async function findCommands(text: string, all = false): Promise<Item[]> {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = [...PAGES, ...ACTIONS, ...(await extensionCommands())];
+  const list = [...VIEWS, ...PAGES, ...ACTIONS, ...(await extensionCommands())];
   if (all && !words.length) return list;
   return list.filter((c) => {
     const hay = `${c.title} ${c.keywords} ${c.sub || ""}`.toLowerCase();

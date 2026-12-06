@@ -222,6 +222,26 @@ export async function searchHistory(
     .map((h) => h.e);
 }
 
+/** The most recently visited entries, newest first. */
+export async function recentHistory(limit: number): Promise<HistoryEntry[]> {
+  if (!historyIndex) {
+    loadHistory();
+    return (await fetchHistory(0, limit)).map((h) => historyEntry(h));
+  }
+  return [...historyIndex.values()]
+    .sort((a, b) => b.last - a.last)
+    .slice(0, limit);
+}
+
+/**
+ * Drop a URL from the index now, before Chrome's deleteUrl() finishes
+ * (it can take a while), so a search meanwhile doesn't bring it back.
+ */
+export function forgetHistory(url: string) {
+  if (historyIndex?.delete(url)) saveHistorySoon();
+  fillRemoved?.urls.add(url);
+}
+
 // ---- keeping it in sync ----
 
 /** Call synchronously from the background's main(). */

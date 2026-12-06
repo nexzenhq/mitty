@@ -89,6 +89,28 @@
   }
 }
 
+/* "Bookmarks" / "History" view chip; click (or Backspace) goes back. */
+.scope {
+  all: unset;
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  /* Mitty orange, tinted so it reads as an accent in both themes. */
+  background: light-dark(rgba(255, 157, 82, 0.2), rgba(255, 157, 82, 0.18));
+  color: light-dark(#b8560f, #ffb273);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &[hidden] {
+    display: none;
+  }
+
+  &:hover {
+    background: light-dark(rgba(255, 157, 82, 0.3), rgba(255, 157, 82, 0.28));
+  }
+}
+
 input {
   all: unset;
   flex: 1;
@@ -170,6 +192,12 @@ li {
     width: 18px;
     height: 18px;
     display: block;
+  }
+
+  /* Palette views get the Mitty orange so they stand out from pages. */
+  &.view {
+    background: linear-gradient(160deg, #ffb273, #ff9d52 55%, #f5843a);
+    color: #fff;
   }
 }
 
