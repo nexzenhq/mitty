@@ -1,4 +1,4 @@
-# Mitty Search
+# Mitty Search (⚠️WIP)
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
 
