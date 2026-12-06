@@ -514,12 +514,17 @@ export function startPalette() {
     e.preventDefault();
   }
 
+  let sheet: CSSStyleSheet | undefined;
   function open() {
     if (host) return;
     prevFocus = document.activeElement;
     host = el("mitty-panel" as "div");
     const root = host.attachShadow({ mode: "open" });
-    const style = el("style", null, CSS);
+    if (!sheet) {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(CSS);
+    }
+    root.adoptedStyleSheets = [sheet];
     const scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
     panel = el("div", "panel");
     const bar = el("div", "bar");
@@ -534,7 +539,7 @@ export function startPalette() {
     bar.append(input);
     panel.append(bar, list, foot);
     scrim.append(panel);
-    root.append(style, scrim);
+    root.append(scrim);
 
     // Scroll lock: the page behind never scrolls while the panel is open.
     scrim.addEventListener("wheel", blockPageScroll, { passive: false });
@@ -550,7 +555,9 @@ export function startPalette() {
     root.addEventListener("keyup", (e) => e.stopPropagation());
     root.addEventListener("keypress", (e) => e.stopPropagation());
 
-    (document.body || document.documentElement).append(host);
+    // Mount on <html>, not <body>: a page that sets filter, opacity or mask
+    // on body would otherwise stop the panel blurring the page.
+    document.documentElement.append(host);
     requestAnimationFrame(() => input.focus());
     refresh();
   }

@@ -31,7 +31,8 @@
     "Inter",
     system-ui,
     sans-serif;
-  animation: fade 0.12s ease-out;
+  /* No opacity animation here: it would make the scrim a backdrop root,
+     so the panel inside could only blur the scrim, not the page. */
 }
 .scrim.window {
   padding-top: 0;
@@ -347,11 +348,6 @@ kbd {
   width: 100%;
 }
 
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
 @keyframes pop {
   from {
     opacity: 0;

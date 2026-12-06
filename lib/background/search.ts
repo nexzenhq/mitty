@@ -67,9 +67,15 @@ export async function query(raw: string): Promise<Item[]> {
   const bangs = await bangRows(q);
   if (bangs) return withIcons(bangs);
 
-  const tabs = (await browser.tabs.query({})).filter(
-    (t) => t.url && !t.url.startsWith(self),
-  );
+  // Start every lookup at once; a failed one just contributes no rows.
+  const none = () => [];
+  const [rawTabs, bookmarks, commands, history] = await Promise.all([
+    browser.tabs.query({}),
+    q ? browser.bookmarks.search(q).catch(none) : [],
+    q.length >= 2 ? findCommands(q).catch(none) : [],
+    q ? searchHistory(q, words).catch(none) : [],
+  ]);
+  const tabs = rawTabs.filter((t) => t.url && !t.url.startsWith(self));
 
   if (!q) {
     loadHistory(); // warm the index while the panel is open
@@ -106,10 +112,6 @@ export async function query(raw: string): Promise<Item[]> {
     cands.set(url, c);
   };
 
-  const [history, bookmarks] = await Promise.all([
-    searchHistory(q, words),
-    browser.bookmarks.search(q),
-  ]);
   history.forEach((h) => add(h.url, h.title, "history", h));
   bookmarks
     .filter((b) => b.url)
@@ -175,7 +177,7 @@ export async function query(raw: string): Promise<Item[]> {
   rows.push(
     ...ranked.filter((r) => !url || !same(r.url, url)).slice(0, RESULTS),
   );
-  if (q.length >= 2) rows.push(...(await findCommands(q)).slice(0, 4));
+  if (q.length >= 2) rows.push(...commands.slice(0, 4));
 
   return withIcons(rows);
 }
