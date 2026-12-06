@@ -6,17 +6,20 @@
 * {
   box-sizing: border-box;
 }
+
 .scrim {
-  --bg: rgba(18, 18, 20, 0.78);
-  --fg: #f2f2f2;
-  --muted: #a3a3a3;
-  --line: rgba(255, 255, 255, 0.12);
-  --hover: rgba(255, 255, 255, 0.09);
-  --hover-soft: rgba(255, 255, 255, 0.045);
-  --chip: rgba(255, 255, 255, 0.12);
-  --menu: rgba(34, 34, 38, 0.72);
-  --kbd-line: rgba(255, 255, 255, 0.32);
-  --pill-fg: rgba(255, 255, 255, 0.78);
+  /* Tokens follow the OS theme: light-dark(light, dark). */
+  color-scheme: light dark;
+  --bg: light-dark(rgba(250, 250, 250, 0.66), rgba(18, 18, 20, 0.78));
+  --fg: light-dark(#1a1a1a, #f2f2f2);
+  --muted: light-dark(#6b6b6b, #a3a3a3);
+  --line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
+  --hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.09));
+  --hover-soft: light-dark(rgba(0, 0, 0, 0.025), rgba(255, 255, 255, 0.045));
+  --chip: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
+  --menu: light-dark(rgba(244, 244, 246, 0.86), rgba(34, 34, 38, 0.72));
+  --kbd-line: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.32));
+  --pill-fg: light-dark(rgba(0, 0, 0, 0.62), rgba(255, 255, 255, 0.78));
   position: fixed;
   inset: 0;
   z-index: 2147483647;
@@ -33,25 +36,13 @@
     sans-serif;
   /* No opacity animation here: it would make the scrim a backdrop root,
      so the panel inside could only blur the scrim, not the page. */
-}
-.scrim.window {
-  padding-top: 0;
-  background: transparent;
-}
-@media (prefers-color-scheme: light) {
-  .scrim {
-    --bg: rgba(250, 250, 250, 0.66);
-    --fg: #1a1a1a;
-    --muted: #6b6b6b;
-    --line: rgba(0, 0, 0, 0.08);
-    --hover: rgba(0, 0, 0, 0.05);
-    --hover-soft: rgba(0, 0, 0, 0.025);
-    --chip: rgba(0, 0, 0, 0.08);
-    --menu: rgba(244, 244, 246, 0.86);
-    --kbd-line: rgba(0, 0, 0, 0.16);
-    --pill-fg: rgba(0, 0, 0, 0.62);
+
+  &.window {
+    padding-top: 0;
+    background: transparent;
   }
 }
+
 .panel {
   position: relative;
   width: min(800px, calc(100vw - 32px));
@@ -70,13 +61,15 @@
     0 40px 100px rgba(0, 0, 0, 0.5);
   border-radius: 20px;
   animation: pop 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+  .window & {
+    width: 100vw;
+    border: none;
+    background: #1e1e20;
+    border-radius: 0;
+  }
 }
-.window .panel {
-  width: 100vw;
-  border: none;
-  background: #1e1e20;
-  border-radius: 0;
-}
+
 /* Raycast: no divider; the list scrolls up under the search bar. */
 .bar {
   position: absolute;
@@ -89,21 +82,25 @@
   display: flex;
   align-items: center;
   gap: 12px;
+
+  svg {
+    flex: none;
+    color: var(--muted);
+  }
 }
-.bar svg {
-  flex: none;
-  color: var(--muted);
-}
+
 input {
   all: unset;
   flex: 1;
   font-size: 21px;
   color: var(--fg);
   caret-color: var(--fg);
+
+  &::placeholder {
+    color: var(--muted);
+  }
 }
-input::placeholder {
-  color: var(--muted);
-}
+
 ul {
   list-style: none;
   margin: 0;
@@ -111,37 +108,37 @@ ul {
   max-height: 480px;
   overflow-y: auto;
 }
+
 /* Raycast-style scroll list: edges fade out (skiper87 scroll-fade),
    and the footer floats over the bottom fade. --ft/--fb set from JS. */
 ul.results {
   --ft: 0px;
   --fb: 0px;
+  --fade: linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, 0.12) calc(var(--ft) * 0.55),
+    #000 var(--ft),
+    #000 calc(100% - var(--fb)),
+    rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
+    transparent 100%
+  );
   max-height: 586px;
   padding-top: 70px;
   padding-bottom: 60px;
   scroll-padding: 74px 0 60px;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    rgba(0, 0, 0, 0.12) calc(var(--ft) * 0.55),
-    #000 var(--ft),
-    #000 calc(100% - var(--fb)),
-    rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    rgba(0, 0, 0, 0.12) calc(var(--ft) * 0.55),
-    #000 var(--ft),
-    #000 calc(100% - var(--fb)),
-    rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
-    transparent 100%
-  );
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
   scrollbar-width: thin;
   scrollbar-color: var(--chip) transparent;
   overscroll-behavior: contain;
+
+  /* Hover is a softer highlight; it never moves the selection (Raycast). */
+  li:hover:not(.on) {
+    background: var(--hover-soft);
+  }
 }
+
 li {
   display: flex;
   align-items: center;
@@ -150,18 +147,12 @@ li {
   border-radius: 12px;
   cursor: pointer;
   font-size: 16px;
+
+  &.on {
+    background: var(--hover);
+  }
 }
-li.on {
-  background: var(--hover);
-}
-/* Hover is a softer highlight; it never moves the selection (Raycast). */
-ul.results li:hover:not(.on) {
-  background: var(--hover-soft);
-}
-.foot .hint.off {
-  opacity: 0.45;
-  cursor: default;
-}
+
 .ico {
   width: 18px;
   height: 18px;
@@ -174,12 +165,14 @@ ul.results li:hover:not(.on) {
   background: var(--chip);
   color: var(--fg);
   overflow: hidden;
+
+  img {
+    width: 18px;
+    height: 18px;
+    display: block;
+  }
 }
-.ico img {
-  width: 18px;
-  height: 18px;
-  display: block;
-}
+
 .txt {
   flex: 1;
   min-width: 0;
@@ -187,9 +180,11 @@ ul.results li:hover:not(.on) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .sub {
   color: var(--muted);
 }
+
 .tag {
   flex: none;
   display: flex;
@@ -198,11 +193,13 @@ ul.results li:hover:not(.on) {
   color: var(--muted);
   font-size: 13px;
   opacity: 0;
+
+  li.on &,
+  li[data-kind="tab"] & {
+    opacity: 1;
+  }
 }
-li.on .tag,
-li[data-kind="tab"] .tag {
-  opacity: 1;
-}
+
 .arrow {
   width: 18px;
   height: 18px;
@@ -213,53 +210,11 @@ li[data-kind="tab"] .tag {
   font-size: 11px;
 }
 
-/* Action hints float straight on the bottom fade; outlined keycaps. */
-.foot {
-  position: absolute;
-  right: 20px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  height: 40px;
-  font-size: 13px;
-  color: var(--pill-fg);
-}
-.foot .hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-.foot .keys {
-  gap: 3px;
-}
-.foot kbd {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 6px;
-  background: transparent;
-  border: 1px solid var(--kbd-line);
-  color: var(--pill-fg);
-  font-size: 11px;
-}
-.foot .primary {
-  color: var(--fg);
-  font-weight: 500;
-}
-.foot .with-ico {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.foot .with-ico svg {
-  display: block;
-}
 .keys {
   display: flex;
   gap: 4px;
 }
+
 kbd {
   min-width: 22px;
   height: 22px;
@@ -275,6 +230,61 @@ kbd {
     BlinkMacSystemFont,
     system-ui,
     sans-serif;
+}
+
+/* Action hints float straight on the bottom fade; outlined keycaps. */
+.foot {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 40px;
+  font-size: 13px;
+  color: var(--pill-fg);
+
+  .hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+
+    &.off {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+
+  .keys {
+    gap: 3px;
+  }
+
+  kbd {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 6px;
+    background: transparent;
+    border: 1px solid var(--kbd-line);
+    color: var(--pill-fg);
+    font-size: 11px;
+  }
+
+  .primary {
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  .with-ico {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    svg {
+      display: block;
+    }
+  }
 }
 
 .menu {
@@ -298,54 +308,63 @@ kbd {
     0 30px 80px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   animation: pop 0.12s ease-out;
-}
-.menu .title {
-  padding: 10px 14px 4px;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.menu ul {
-  flex: 1 1 auto;
-  min-height: 0;
-  max-height: 320px;
-  padding: 4px 6px 6px;
-}
-.menu li {
-  padding: 6px 9px;
-  border-radius: 9px;
-  gap: 9px;
-  font-size: 13.5px;
-}
-.menu kbd {
-  min-width: 19px;
-  height: 19px;
-  font-size: 11px;
-  border-radius: 5px;
-}
-.menu li + li {
-  margin-top: 1px;
-}
-.menu .glyph {
-  width: 18px;
-  flex: none;
-  text-align: center;
-  color: var(--muted);
-}
-.menu .empty {
-  padding: 10px 16px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.menu .search {
-  border-top: 1px solid var(--line);
-  padding: 9px 14px;
-}
-.menu .search input {
-  font-size: 13px;
-  width: 100%;
+
+  .title {
+    padding: 10px 14px 4px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  ul {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 320px;
+    padding: 4px 6px 6px;
+  }
+
+  li {
+    padding: 6px 9px;
+    border-radius: 9px;
+    gap: 9px;
+    font-size: 13.5px;
+
+    & + li {
+      margin-top: 1px;
+    }
+  }
+
+  kbd {
+    min-width: 19px;
+    height: 19px;
+    font-size: 11px;
+    border-radius: 5px;
+  }
+
+  .glyph {
+    width: 18px;
+    flex: none;
+    text-align: center;
+    color: var(--muted);
+  }
+
+  .empty {
+    padding: 10px 16px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .search {
+    border-top: 1px solid var(--line);
+    padding: 9px 14px;
+
+    input {
+      font-size: 13px;
+      width: 100%;
+    }
+  }
 }
 
 @keyframes pop {
