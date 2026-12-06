@@ -126,14 +126,7 @@ export function startPalette() {
 
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
-      // Chrome's favicon for its own New Tab page is a near-black square,
-      // invisible on the dark theme; draw the command's glyph instead.
-      const svg =
-        view ??
-        (item.id ? COMMAND_SVG[item.id] : undefined) ??
-        (item.url && /^chrome:\/\/(newtab|new-tab-page)\b/i.test(item.url)
-          ? COMMAND_SVG["action:new-tab-page"]
-          : undefined);
+      const svg = view ?? (item.id ? COMMAND_SVG[item.id] : undefined);
       if (svg) ico.innerHTML = svg;
       else if (item.glyph) ico.textContent = item.glyph;
       else if (item.kind === "search")
