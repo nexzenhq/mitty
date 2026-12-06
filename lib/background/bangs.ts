@@ -94,12 +94,22 @@ const FALLBACK_BANGS: BangRow[] = [
   ],
 ];
 
+// Not in DuckDuckGo's list; same additions as unduck. Always merged in.
+const CUSTOM_BANGS: BangRow[] = [
+  ["t3", "T3 Chat", "www.t3.chat", "https://www.t3.chat/new?q={{{s}}}", 1],
+  ["npmx", "npmx", "npmx.dev", "https://npmx.dev/search?q={{{s}}}", 1],
+];
+const CUSTOM_TRIGGERS = new Set(CUSTOM_BANGS.map(([t]) => t));
+
 let bangByTrigger = new Map<string, Bang>();
 let bangsByRank: Bang[] = []; // sorted by popularity, for autocomplete
 let bangLoad: Promise<void> | null = null;
 
 function indexBangs(list: BangRow[]) {
-  bangsByRank = list
+  bangsByRank = [
+    ...CUSTOM_BANGS,
+    ...list.filter(([t]) => !CUSTOM_TRIGGERS.has(t)),
+  ]
     .map(([t, s, d, u, r]) => ({ t, s, d, u, r }))
     .sort((a, b) => b.r - a.r || a.t.length - b.t.length);
   bangByTrigger = new Map(bangsByRank.map((b) => [b.t, b]));
