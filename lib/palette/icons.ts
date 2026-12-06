@@ -18,13 +18,15 @@ export const GOOGLE_SVG =
   '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>' +
   "</svg>";
 
-// Glyphs for the "Search Bookmarks" / "Search History" views, drawn white
+// Glyphs for the "Search Bookmarks" / "History" / "Bangs" views, drawn white
 // on the Mitty orange tile.
 export const VIEW_SVG: Record<string, string> = {
   "mode:bookmarks":
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v17.2a.8.8 0 0 1-1.25.66L12 17.6l-6.25 4.26a.8.8 0 0 1-1.25-.66V4A1.5 1.5 0 0 1 6 2.5z"/></svg>',
   "mode:history":
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7.5V12l3 2"/></svg>',
+  "mode:bangs":
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="9.5" y="2" width="5" height="14" rx="2.5"/><circle cx="12" cy="20.25" r="2.5"/></svg>',
 };
 
 // Monotone glyphs for single commands, drawn in the row's text colour.

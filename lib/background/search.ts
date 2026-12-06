@@ -2,7 +2,7 @@
 
 import { browser, type Browser } from "wxt/browser";
 import type { Item, Scope } from "../types";
-import { bangRows } from "./bangs";
+import { bangRows, searchBangs } from "./bangs";
 import { searchBookmarks } from "./bookmarks";
 import { findCommands } from "./commands";
 import { loadHistory, recentHistory, searchHistory } from "./history";
@@ -260,10 +260,13 @@ function byUse(items: Item[]): Item[] {
     .map(({ item }) => item);
 }
 
-/** Results inside the "Search Bookmarks" or "Search History" view. */
+/** Results inside the "Search Bookmarks", "Search History" or "Search Bangs" view. */
 export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
   const q = (raw || "").trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (scope === "bangs") {
+    return withIcons(await searchBangs(words, SCOPED_RESULTS));
+  }
   const self = selfUrl();
   if (scope === "bookmarks") {
     const hits = await searchBookmarks(words, SCOPED_RESULTS);

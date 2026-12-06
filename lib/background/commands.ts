@@ -84,6 +84,7 @@ const VIEWS: Item[] = (
   [
     ["bookmarks", "Search Bookmarks", "★", "favorites saved folders"],
     ["history", "Search History", "↺", "visited recent past"],
+    ["bangs", "Search Bangs", "!", "bang shortcuts duckduckgo sites"],
   ] as const
 ).map(([id, title, glyph, keywords]) => ({
   kind: "command",

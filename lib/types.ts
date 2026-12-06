@@ -51,7 +51,7 @@ export type ActionId =
   | "ext-details";
 
 /** A sub-view that searches one source only, opened by a "mode:" command. */
-export type Scope = "bookmarks" | "history";
+export type Scope = "bookmarks" | "history" | "bangs";
 
 /** Messages the palette sends to the background worker. */
 export type Message =

@@ -35,6 +35,7 @@ const KIND_LABEL: Record<Kind, string> = {
 const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
   bookmarks: { label: "Bookmarks", placeholder: "Search bookmarks..." },
   history: { label: "History", placeholder: "Search history..." },
+  bangs: { label: "Bangs", placeholder: "Search bangs by trigger or site..." },
 };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
 
@@ -478,8 +479,13 @@ export function startPalette() {
   }
 
   // Swap the trailing "!y" for the chosen "!yt ", Raycast-style.
+  // From the Bangs view, go back to the root list with "!yt " typed.
   function completeBang(item: Item) {
     closeMenu();
+    if (scope) {
+      setScope(null);
+      input.value = "";
+    }
     input.value = input.value.replace(/!\S*$/, item.complete ?? "");
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);

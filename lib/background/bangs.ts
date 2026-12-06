@@ -204,19 +204,41 @@ export async function bangRows(q: string): Promise<Item[] | null> {
       if (hints.length >= BANG_HINTS) break;
       if (b !== exact && b.t.startsWith(prefix)) hints.push(b);
     }
-    for (const b of hints) {
-      rows.push({
-        kind: "bangHint",
-        title: `!${b.t}`,
-        sub: b.s,
-        complete: `!${b.t} `,
-        iconUrl: bangIcon(b),
-        label: "Complete",
-      });
-    }
+    for (const b of hints) rows.push(hintRow(b));
   }
 
   return rows.length ? rows : null;
+}
+
+const hintRow = (b: Bang): Item => ({
+  kind: "bangHint",
+  title: `!${b.t}`,
+  sub: b.s,
+  complete: `!${b.t} `,
+  iconUrl: bangIcon(b),
+  label: "Complete",
+});
+
+/**
+ * Rows for the "Search Bangs" view. Matches on trigger, site name or domain;
+ * an exact trigger goes first, then trigger prefixes, then the rest, each by
+ * popularity. No words: the most popular bangs.
+ */
+export async function searchBangs(
+  words: string[],
+  limit: number,
+): Promise<Item[]> {
+  await loadBangs();
+  const ws = words.map((w) => w.replace(/^!/, "")).filter(Boolean);
+  if (!ws.length) return bangsByRank.slice(0, limit).map(hintRow);
+  const first = ws.length === 1 ? ws[0] : "";
+  const tiers: Bang[][] = [[], [], []];
+  for (const b of bangsByRank) {
+    const hay = `${b.t} ${b.s} ${b.d}`.toLowerCase();
+    if (!ws.every((w) => hay.includes(w))) continue;
+    tiers[b.t === first ? 0 : first && b.t.startsWith(first) ? 1 : 2]!.push(b);
+  }
+  return tiers.flat().slice(0, limit).map(hintRow);
 }
 
 /** Call synchronously from the background's main(). */
