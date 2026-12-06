@@ -60,7 +60,8 @@ function pack(u: Usage): Stored {
       i = keys.push(key) - 1;
       index.set(key, i);
     }
-    return [i, n, Math.round(last / MIN)];
+    // Floor: a time rounded up would sit in the future and outrank newer picks.
+    return [i, n, Math.floor(last / MIN)];
   };
   return {
     v: 2,
@@ -98,7 +99,10 @@ export function loadUsage(): Promise<void> {
         // First version stored the maps as is.
         const old = u as Usage;
         const picks = bare<Record<string, Use>>();
-        for (const [q, m] of Object.entries(old.picks)) picks[q] = bare(m);
+        for (const [q, m] of Object.entries(old.picks)) {
+          picks[q] = bare(m);
+          prune(picks[q]!, PICKS_PER_QUERY, lastUse);
+        }
         usage = { items: bare(old.items), picks };
       }
     })
@@ -137,11 +141,18 @@ function bump(map: Record<string, Use>, key: string, now: number) {
 }
 
 // Keep the `max` keys used most recently.
-function prune<T>(map: Record<string, T>, max: number, last: (v: T) => number) {
+function prune<T>(
+  map: Record<string, T>,
+  max: number,
+  last: (v: T) => number,
+  keep?: string,
+) {
   const keys = Object.keys(map);
   if (keys.length <= max) return;
+  // The key just used always stays, whatever the stored times say.
+  const rank = (k: string) => (k === keep ? Infinity : last(map[k]!));
   keys
-    .sort((a, b) => last(map[b]!) - last(map[a]!))
+    .sort((a, b) => rank(b) - rank(a))
     .slice(max)
     .forEach((k) => delete map[k]);
 }
@@ -159,10 +170,10 @@ export async function recordUse(raw: string, item: Item): Promise<void> {
   if (key !== "search") bump(usage.items, key, now);
   if (q) {
     bump((usage.picks[q] ??= bare()), key, now);
-    prune(usage.picks[q]!, PICKS_PER_QUERY, lastUse);
+    prune(usage.picks[q]!, PICKS_PER_QUERY, lastUse, key);
   }
-  prune(usage.items, MAX_ITEMS, lastUse);
-  prune(usage.picks, MAX_QUERIES, latestPick);
+  prune(usage.items, MAX_ITEMS, lastUse, key);
+  prune(usage.picks, MAX_QUERIES, latestPick, q);
   scheduleSave();
 }
 
