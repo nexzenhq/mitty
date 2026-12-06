@@ -658,6 +658,8 @@ export function startPalette() {
     host = null;
     menu = null;
     scope = null;
+    // The next open builds a fresh list, so nothing is "already shown".
+    items = [];
     lastQuery = "";
     sel = 0;
     if (IS_WINDOW) {
