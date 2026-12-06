@@ -233,9 +233,12 @@ export async function query(raw: string): Promise<Item[]> {
 
   // Raycast-style: the row you usually pick for this query goes first. One
   // recent pick for this exact query (or one a bit longer) is enough.
+  // A typed address always opens first: a past Google search for the same
+  // text can't bury it (Cmd+Enter still searches it).
   let best = -1;
   let bestScore = 0.5;
   rows.forEach((r, i) => {
+    if (url && r.kind === "search") return;
     const v = learnedFor(r);
     if (v > bestScore) [best, bestScore] = [i, v];
   });
