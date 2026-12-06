@@ -56,8 +56,10 @@
   width: min(800px, calc(100vw - 32px));
   background: var(--bg);
   color: var(--fg);
-  backdrop-filter: blur(40px) saturate(180%);
+  /* Prefixed first: a prefixed line after the standard one makes the CSS
+     minifier drop the standard property, which Chrome needs. */
   -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
   border: 1px solid var(--line);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
@@ -283,8 +285,10 @@ kbd {
   flex-direction: column;
   background: var(--menu);
   color: var(--fg);
-  backdrop-filter: blur(40px) saturate(180%);
+  /* Prefixed first: a prefixed line after the standard one makes the CSS
+     minifier drop the standard property, which Chrome needs. */
   -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow:
