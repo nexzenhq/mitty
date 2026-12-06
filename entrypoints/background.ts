@@ -13,6 +13,7 @@ import {
   resizePopup,
 } from "@/lib/background/popup";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
+import { recordUse } from "@/lib/background/usage";
 import type { Context, Message } from "@/lib/types";
 
 // The overlay script, built from entrypoints/overlay.ts.
@@ -80,6 +81,9 @@ export default defineBackground(() => {
             .catch(() => {})
             .then(() => reply(true));
           return true;
+        case "used":
+          recordUse(msg.q, msg.item);
+          return;
         case "close":
           closePopup();
           return;

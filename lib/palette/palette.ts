@@ -38,6 +38,14 @@ const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
 };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
 
+// Actions that open the row; these teach the ranking (see usage.ts).
+const OPENS = new Set<string>([
+  "open",
+  "open-current",
+  "open-window",
+  "open-incognito",
+]);
+
 function send(msg: {
   type: "query";
   q: string;
@@ -417,6 +425,10 @@ export function startPalette() {
     action: PaletteAction | undefined,
   ) {
     if (!item || !action) return;
+    // Learn what was opened for this query (root list only, see usage.ts).
+    if (!scope && OPENS.has(action.id)) {
+      send({ type: "used", item, q: lastQuery });
+    }
     if (action.id === "open" && item.id?.startsWith("mode:")) {
       closeMenu();
       setScope(item.id.slice("mode:".length) as Scope);

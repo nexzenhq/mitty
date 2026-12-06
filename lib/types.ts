@@ -58,6 +58,8 @@ export type Message =
   | { type: "query"; q: string; scope?: Scope }
   | { type: "suggest"; q: string }
   | { type: "act"; item: Item; action: ActionId }
+  /** A result was opened from the root list after typing `q`. */
+  | { type: "used"; item: Item; q: string }
   | { type: "close" }
   | { type: "resize"; height: number };
 

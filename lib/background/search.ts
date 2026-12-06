@@ -15,6 +15,7 @@ import {
   textScore,
   type TextFields,
 } from "./ranking";
+import { itemFrecency, loadUsage, queryPicks, usageKey } from "./usage";
 
 const RESULTS = 14;
 const SCOPED_RESULTS = 100;
@@ -64,7 +65,13 @@ export async function query(raw: string): Promise<Item[]> {
   const self = selfUrl();
 
   // ">" switches to command-only mode, like VS Code.
-  if (q.startsWith(">")) return findCommands(q.slice(1), true);
+  if (q.startsWith(">")) {
+    const [cmds] = await Promise.all([
+      findCommands(q.slice(1), true),
+      loadUsage(),
+    ]);
+    return byUse(cmds);
+  }
 
   // "!yt cats": resolve the bang locally. No bang: fall through to Google.
   const bangs = await bangRows(q);
@@ -77,6 +84,7 @@ export async function query(raw: string): Promise<Item[]> {
     q ? browser.bookmarks.search(q).catch(none) : [],
     q.length >= 2 ? findCommands(q).catch(none) : [],
     q ? searchHistory(q, words).catch(none) : [],
+    loadUsage(),
   ]);
   const tabs = rawTabs.filter((t) => t.url && !t.url.startsWith(self));
 
@@ -93,7 +101,8 @@ export async function query(raw: string): Promise<Item[]> {
     kind: RankedKind,
     sig: CandidateSignals = {},
   ) => {
-    if (!url || url.startsWith(self)) return;
+    // The "Chrome default New Tab" command stands for these.
+    if (!url || url.startsWith(self) || isNewTabUrl(url)) return;
     const c: Candidate = cands.get(url) || {
       url,
       title: title || url,
@@ -136,13 +145,25 @@ export async function query(raw: string): Promise<Item[]> {
     }
   }
 
+  // What you picked before, overall and for this query (see usage.ts).
+  const learned = queryPicks(q, now);
+  const learnedFor = (item: Item) => {
+    const key = usageKey(item);
+    return (key && learned.get(key)) || 0;
+  };
   const ranked: Item[] = [...cands.values()]
     .map((c) => {
       const text = textScore(words, (c.f ??= textFields(c.title, c.url)));
+      const item: Item = { kind: c.kind, title: c.title, url: c.url };
       return {
         c,
         text,
-        score: 3 * text + frecency(c, now) + KIND_BOOST[c.kind],
+        score:
+          3 * text +
+          frecency(c, now) +
+          KIND_BOOST[c.kind] +
+          2 * itemFrecency(item, now) +
+          3 * Math.log2(1 + learnedFor(item)),
       };
     })
     .filter((r) => r.text > 0)
@@ -172,8 +193,14 @@ export async function query(raw: string): Promise<Item[]> {
       : [];
   // "new tab", "chrome new tab", "newtab": the default New Tab command goes
   // first, since the palette replaces Chrome's own page.
+  // "newta" counts too, so it doesn't flicker in only once the word is done.
+  const compact = q
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/^(chrome|default)+/, "");
   const newTab =
-    q.replace(/\s+/g, "").toLowerCase().includes("newtab") &&
+    (compact.includes("newtab") ||
+      (compact.length >= 4 && "newtab".startsWith(compact))) &&
     commands.find((c) => c.id === "action:new-tab-page");
   const rows: Item[] = [...views, ...(newTab ? [newTab] : [])];
   const url = toUrl(q);
@@ -201,10 +228,33 @@ export async function query(raw: string): Promise<Item[]> {
   );
   if (q.length >= 2) {
     const shown = new Set(rows);
-    rows.push(...commands.filter((c) => !shown.has(c)).slice(0, 4));
+    rows.push(...byUse(commands.filter((c) => !shown.has(c))).slice(0, 4));
   }
 
+  // Raycast-style: the row you usually pick for this query goes first. One
+  // recent pick for this exact query (or one a bit longer) is enough.
+  let best = -1;
+  let bestScore = 0.5;
+  rows.forEach((r, i) => {
+    const v = learnedFor(r);
+    if (v > bestScore) [best, bestScore] = [i, v];
+  });
+  if (best > 0) rows.unshift(...rows.splice(best, 1));
+
   return withIcons(rows);
+}
+
+/** Chrome's own New Tab page, under either of its URLs. */
+const isNewTabUrl = (url: string) =>
+  /^chrome:\/\/(newtab|new-tab-page)\b/i.test(url);
+
+/** Most used first; ties keep their order. */
+function byUse(items: Item[]): Item[] {
+  const now = Date.now();
+  return items
+    .map((item, i) => ({ item, i, u: itemFrecency(item, now) }))
+    .sort((a, b) => b.u - a.u || a.i - b.i)
+    .map(({ item }) => item);
 }
 
 /** Results inside the "Search Bookmarks" or "Search History" view. */
