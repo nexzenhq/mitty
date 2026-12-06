@@ -170,7 +170,12 @@ export async function query(raw: string): Promise<Item[]> {
           );
         })
       : [];
-  const rows: Item[] = [...views];
+  // "new tab", "chrome new tab", "newtab": the default New Tab command goes
+  // first, since the palette replaces Chrome's own page.
+  const newTab =
+    q.replace(/\s+/g, "").toLowerCase().includes("newtab") &&
+    commands.find((c) => c.id === "action:new-tab-page");
+  const rows: Item[] = [...views, ...(newTab ? [newTab] : [])];
   const url = toUrl(q);
   const [first] = ranked;
   if (url) rows.push({ kind: "url", title: url, url });
