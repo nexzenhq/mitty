@@ -4,7 +4,8 @@ A running log of performance audits and improvements. Add each new audit as a
 dated entry at the top, with its summary data in `perf/<date>-<slug>.json` so
 later runs can be compared against it.
 
-When comparing, use the same harness and machine class. The numbers below come
+When comparing, use the same harness and machine class. The harness is
+described in [`perf/HARNESS.md`](perf/HARNESS.md). The numbers below come
 from instrumented builds, so they are not directly comparable with timings from
 a different setup.
 
