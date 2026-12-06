@@ -1,0 +1,65 @@
+// Shapes shared by the background worker and the palette UI.
+
+export type Kind =
+  | "tab"
+  | "bookmark"
+  | "history"
+  | "top"
+  | "url"
+  | "search"
+  | "bang"
+  | "bangHint"
+  | "command";
+
+export interface Item {
+  kind: Kind;
+  title: string;
+  url?: string;
+  /** Secondary text shown after the title. */
+  sub?: string;
+  /** Text on the right of the selected row. */
+  label?: string;
+  /** Favicon URL, filled in by the background worker. */
+  icon?: string | null;
+  /** Page whose favicon to show, when it isn't `url`. */
+  iconUrl?: string;
+  glyph?: string;
+  /** Command id, e.g. "page:chrome://settings" or "ext:<id>". */
+  id?: string;
+  keywords?: string;
+  tabId?: number;
+  windowId?: number;
+  /** Text a bang hint completes to. */
+  complete?: string;
+  /** A Google suggestion rather than the typed query. */
+  suggest?: boolean;
+}
+
+export type ActionId =
+  | "open"
+  | "open-current"
+  | "open-window"
+  | "open-incognito"
+  | "close-tab"
+  | "duplicate"
+  | "move-window"
+  | "pin"
+  | "mute"
+  | "reload"
+  | "remove-history"
+  | "bookmark"
+  | "ext-details";
+
+/** Messages the palette sends to the background worker. */
+export type Message =
+  | { type: "query"; q: string }
+  | { type: "suggest"; q: string }
+  | { type: "act"; item: Item; action: ActionId }
+  | { type: "close" }
+  | { type: "resize"; height: number };
+
+/** Window and tab the palette was opened from. */
+export interface Context {
+  windowId: number | null;
+  tabId: number | null;
+}

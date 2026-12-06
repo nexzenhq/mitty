@@ -1,0 +1,280 @@
+// Builds the result list for a query, plus live Google suggestions.
+
+import { browser, type Browser } from "wxt/browser";
+import type { Item } from "../types";
+import { bangRows } from "./bangs";
+import { findCommands } from "./commands";
+import { loadHistory, searchHistory } from "./history";
+import {
+  frecency,
+  hostOf,
+  matches,
+  textFields,
+  textScore,
+  type TextFields,
+} from "./ranking";
+
+const RESULTS = 14;
+
+type RankedKind = "tab" | "bookmark" | "history";
+const KIND_BOOST: Record<RankedKind, number> = {
+  tab: 2,
+  bookmark: 1.5,
+  history: 0,
+};
+
+interface Candidate {
+  url: string;
+  title: string;
+  kind: RankedKind;
+  visits: number;
+  typed: number;
+  last: number;
+  f?: TextFields | null;
+  tabId?: number;
+  windowId?: number;
+}
+
+interface CandidateSignals {
+  visits?: number;
+  typed?: number;
+  last?: number;
+  f?: TextFields;
+  tab?: { tabId?: number; windowId: number; title: string };
+}
+
+/** The extension's own origin, e.g. "chrome-extension://<id>/". */
+const selfUrl = () => browser.runtime.getURL("/");
+
+export function toUrl(q: string): string | null {
+  if (/\s/.test(q)) return null;
+  if (/^[a-z][\w+.-]*:\/\//i.test(q) || /^(about|chrome):/i.test(q)) return q;
+  if (/^localhost(:\d+)?(\/.*)?$/i.test(q)) return `http://${q}`;
+  if (/^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(q)) return `http://${q}`;
+  if (/^[^/\s]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(q)) return `https://${q}`;
+  return null;
+}
+
+export async function query(raw: string): Promise<Item[]> {
+  const q = (raw || "").trim();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const self = selfUrl();
+
+  // ">" switches to command-only mode, like VS Code.
+  if (q.startsWith(">")) return findCommands(q.slice(1), true);
+
+  // "!yt cats": resolve the bang locally. No bang: fall through to Google.
+  const bangs = await bangRows(q);
+  if (bangs) return withIcons(bangs);
+
+  // Start every lookup at once; a failed one just contributes no rows.
+  const none = () => [];
+  const [rawTabs, bookmarks, commands, history] = await Promise.all([
+    browser.tabs.query({}),
+    q ? browser.bookmarks.search(q).catch(none) : [],
+    q.length >= 2 ? findCommands(q).catch(none) : [],
+    q ? searchHistory(q, words).catch(none) : [],
+  ]);
+  const tabs = rawTabs.filter((t) => t.url && !t.url.startsWith(self));
+
+  if (!q) {
+    loadHistory(); // warm the index while the panel is open
+    return withIcons(await emptyRows(tabs));
+  }
+
+  const now = Date.now();
+  const cands = new Map<string, Candidate>();
+  const add = (
+    url: string | undefined,
+    title: string | undefined,
+    kind: RankedKind,
+    sig: CandidateSignals = {},
+  ) => {
+    if (!url || url.startsWith(self)) return;
+    const c: Candidate = cands.get(url) || {
+      url,
+      title: title || url,
+      kind,
+      visits: 0,
+      typed: 0,
+      last: 0,
+    };
+    // An open tab wins the row; a bookmark beats plain history.
+    if (KIND_BOOST[kind] > KIND_BOOST[c.kind]) c.kind = kind;
+    if (kind === "tab") {
+      Object.assign(c, sig.tab);
+      c.f = null; // title may have changed
+    }
+    c.f ??= sig.f;
+    c.visits = Math.max(c.visits, sig.visits || 0);
+    c.typed = Math.max(c.typed, sig.typed || 0);
+    c.last = Math.max(c.last, sig.last || 0);
+    cands.set(url, c);
+  };
+
+  history.forEach((h) => add(h.url, h.title, "history", h));
+  bookmarks
+    .filter((b) => b.url)
+    .slice(0, 20)
+    .forEach((b) => add(b.url, b.title, "bookmark", { last: b.dateLastUsed }));
+  tabs
+    .filter((t) => matches(words, t.title, t.url))
+    .forEach((t) =>
+      add(t.url, t.title, "tab", {
+        last: t.lastAccessed,
+        tab: { tabId: t.id, windowId: t.windowId, title: t.title || t.url! },
+      }),
+    );
+  // Bookmarks/history for a URL that's open in a tab become "Switch to Tab".
+  for (const t of tabs) {
+    const c = t.url ? cands.get(t.url) : undefined;
+    if (c && c.kind !== "tab") {
+      Object.assign(c, { kind: "tab", tabId: t.id, windowId: t.windowId });
+    }
+  }
+
+  const ranked: Item[] = [...cands.values()]
+    .map((c) => {
+      const text = textScore(words, (c.f ??= textFields(c.title, c.url)));
+      return {
+        c,
+        text,
+        score: 3 * text + frecency(c, now) + KIND_BOOST[c.kind],
+      };
+    })
+    .filter((r) => r.text > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ c }) => ({
+      kind: c.kind,
+      title: c.title,
+      url: c.url,
+      ...(c.kind === "tab" && { tabId: c.tabId, windowId: c.windowId }),
+    }));
+
+  // What you typed goes first (like Chrome), unless it's an address or a
+  // single word that is the start of a site's hostname ("git" -> github).
+  const rows: Item[] = [];
+  const url = toUrl(q);
+  const [first] = ranked;
+  if (url) rows.push({ kind: "url", title: url, url });
+  else if (
+    words.length === 1 &&
+    q.length >= 2 &&
+    first &&
+    hostOf(first.url).startsWith(words[0] ?? "")
+  ) {
+    rows.push(first);
+    ranked.shift();
+  }
+  rows.push({ kind: "search", title: q });
+  const same = (a: string | undefined, b: string) => {
+    try {
+      return new URL(a ?? "").href === new URL(b).href;
+    } catch {
+      return a === b;
+    }
+  };
+  rows.push(
+    ...ranked.filter((r) => !url || !same(r.url, url)).slice(0, RESULTS),
+  );
+  if (q.length >= 2) rows.push(...commands.slice(0, 4));
+
+  return withIcons(rows);
+}
+
+// Empty query: top sites, then recent tabs.
+async function emptyRows(tabs: Browser.tabs.Tab[]): Promise<Item[]> {
+  const out: Item[] = [];
+  const seen = new Set<string | undefined>();
+  const tabByUrl = new Map(tabs.map((t) => [t.url, t]));
+  const push = (item: Item) => {
+    if (seen.has(item.url)) return;
+    seen.add(item.url);
+    const tab = item.kind !== "tab" ? tabByUrl.get(item.url) : undefined;
+    out.push(
+      tab
+        ? { ...item, kind: "tab", tabId: tab.id, windowId: tab.windowId }
+        : item,
+    );
+  };
+  (await browser.topSites.get())
+    .slice(0, 8)
+    .forEach((s) => push({ kind: "top", title: s.title, url: s.url }));
+  tabs
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))
+    .slice(0, 10)
+    .forEach((t) =>
+      push({
+        kind: "tab",
+        title: t.title || t.url || "",
+        url: t.url,
+        tabId: t.id,
+        windowId: t.windowId,
+      }),
+    );
+  return out.slice(0, 18);
+}
+
+// ---- live Google suggestions ----
+
+const SUGGEST_URL =
+  "https://suggestqueries.google.com/complete/search?client=chrome&ie=UTF-8&oe=UTF-8&q=";
+const suggestCache = new Map<string, string[]>();
+let suggestAbort: AbortController | null = null;
+
+type SuggestResponse = [
+  string,
+  string[]?,
+  unknown?,
+  unknown?,
+  { "google:suggesttype"?: string[] }?,
+];
+
+export async function suggest(raw: string): Promise<string[]> {
+  const q = (raw || "").trim();
+  if (!q || q.startsWith(">") || /(^|\s)!/.test(q) || toUrl(q)) return [];
+  const key = q.toLowerCase();
+  const cached = suggestCache.get(key);
+  if (cached) return cached;
+
+  suggestAbort?.abort();
+  const ctrl = new AbortController();
+  suggestAbort = ctrl;
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const res = await fetch(SUGGEST_URL + encodeURIComponent(q), {
+      signal: ctrl.signal,
+      credentials: "omit",
+    });
+    const [, list = [], , , meta = {}] = (await res.json()) as SuggestResponse;
+    const types = meta["google:suggesttype"] || [];
+    const out = list
+      .filter((_s, i) => (types[i] || "QUERY") === "QUERY")
+      .filter((s) => s.toLowerCase() !== key)
+      .slice(0, 4);
+    suggestCache.set(key, out);
+    if (suggestCache.size > 200) {
+      const oldest = suggestCache.keys().next().value;
+      if (oldest !== undefined) suggestCache.delete(oldest);
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function withIcons(rows: Item[]): Item[] {
+  const self = selfUrl();
+  return rows.map((item) => {
+    const page = item.iconUrl || item.url;
+    return {
+      ...item,
+      icon:
+        page && item.kind !== "command"
+          ? `${self}_favicon/?pageUrl=${encodeURIComponent(page)}&size=32`
+          : null,
+    };
+  });
+}

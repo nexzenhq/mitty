@@ -1,13 +1,25 @@
 // DuckDuckGo-style !bangs, resolved locally (same idea as unduck).
-// Loaded by background.js via importScripts.
+
+import { browser } from "wxt/browser";
+import type { Item } from "../types";
+
+/** [trigger, name, domain, url, rank] */
+type BangRow = [string, string, string, string, number];
+
+interface Bang {
+  t: string; // trigger
+  s: string; // site name
+  d: string; // domain
+  u: string; // url template
+  r: number; // rank
+}
 
 const BANG_SOURCE = "https://duckduckgo.com/bang.js";
 const BANG_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const BANG_HINTS = 6;
 
 // Used until the full list has been fetched once (first run, offline).
-// [trigger, name, domain, url, rank]
-const FALLBACK_BANGS = [
+const FALLBACK_BANGS: BangRow[] = [
   [
     "g",
     "Google",
@@ -82,11 +94,11 @@ const FALLBACK_BANGS = [
   ],
 ];
 
-let bangByTrigger = null; // Map trigger -> entry
-let bangsByRank = null; // entries sorted by popularity, for autocomplete
-let bangLoad = null;
+let bangByTrigger = new Map<string, Bang>();
+let bangsByRank: Bang[] = []; // sorted by popularity, for autocomplete
+let bangLoad: Promise<void> | null = null;
 
-function indexBangs(list) {
+function indexBangs(list: BangRow[]) {
   bangsByRank = list
     .map(([t, s, d, u, r]) => ({ t, s, d, u, r }))
     .sort((a, b) => b.r - a.r || a.t.length - b.t.length);
@@ -96,20 +108,25 @@ function indexBangs(list) {
 async function fetchBangs() {
   const res = await fetch(BANG_SOURCE);
   if (!res.ok) throw new Error(`bang.js ${res.status}`);
-  const raw = await res.json();
+  const raw = (await res.json()) as Partial<Bang>[];
   const list = raw
     .filter((b) => b.t && b.u)
-    .map((b) => [b.t.toLowerCase(), b.s, b.d, b.u, b.r || 0]);
-  await chrome.storage.local.set({ bangs: list, bangsFetchedAt: Date.now() });
+    .map((b): BangRow => [
+      (b.t ?? "").toLowerCase(),
+      b.s ?? "",
+      b.d ?? "",
+      b.u ?? "",
+      b.r || 0,
+    ]);
+  await browser.storage.local.set({ bangs: list, bangsFetchedAt: Date.now() });
   indexBangs(list);
 }
 
 function loadBangs() {
   bangLoad ??= (async () => {
-    const { bangs, bangsFetchedAt = 0 } = await chrome.storage.local.get([
-      "bangs",
-      "bangsFetchedAt",
-    ]);
+    const stored = await browser.storage.local.get(["bangs", "bangsFetchedAt"]);
+    const bangs = stored.bangs as BangRow[] | undefined;
+    const bangsFetchedAt = Number(stored.bangsFetchedAt) || 0;
     indexBangs(bangs?.length ? bangs : FALLBACK_BANGS);
     if (!bangs?.length) {
       // First run: wait for the real list, but keep the fallback on failure.
@@ -121,7 +138,7 @@ function loadBangs() {
   return bangLoad;
 }
 
-function bangUrl(bang, terms) {
+function bangUrl(bang: Bang, terms: string): string {
   const base = bang.u.startsWith("/")
     ? `https://duckduckgo.com${bang.u}`
     : bang.u;
@@ -137,24 +154,24 @@ function bangUrl(bang, terms) {
   return base.replace("{{{s}}}", s);
 }
 
-const bangIcon = (bang) => `https://${bang.d}/`;
+const bangIcon = (bang: Bang) => `https://${bang.d}/`;
 
 // Returns rows for a query that contains bangs, or null to search normally.
 //   "!yt cats" / "cats !yt" -> "Search YouTube" row
 //   "cats !y"               -> autocomplete rows for the trailing !token
-async function bangRows(q) {
+export async function bangRows(q: string): Promise<Item[] | null> {
   if (!q.includes("!")) return null;
   await loadBangs();
 
   const tokens = q.split(/\s+/).filter(Boolean);
-  const isBang = (tok) => tok.length > 1 && tok.startsWith("!");
+  const isBang = (tok: string) => tok.length > 1 && tok.startsWith("!");
   const hit = tokens.find(
     (tok) => isBang(tok) && bangByTrigger.has(tok.slice(1).toLowerCase()),
   );
 
-  const rows = [];
-  if (hit) {
-    const bang = bangByTrigger.get(hit.slice(1).toLowerCase());
+  const rows: Item[] = [];
+  const bang = hit && bangByTrigger.get(hit.slice(1).toLowerCase());
+  if (bang) {
     const terms = tokens.filter((tok) => tok !== hit).join(" ");
     rows.push({
       kind: "bang",
@@ -169,8 +186,8 @@ async function bangRows(q) {
   // Autocomplete only while the cursor sits on a "!..." token.
   const tail = /(?:^|\s)!(\S*)$/.exec(q);
   if (tail) {
-    const prefix = tail[1].toLowerCase();
-    const hints = [];
+    const prefix = (tail[1] ?? "").toLowerCase();
+    const hints: Bang[] = [];
     const exact = bangByTrigger.get(prefix);
     if (exact) hints.push(exact);
     for (const b of bangsByRank) {
@@ -192,6 +209,9 @@ async function bangRows(q) {
   return rows.length ? rows : null;
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  fetchBangs().catch(() => {});
-});
+/** Call synchronously from the background's main(). */
+export function registerBangs() {
+  browser.runtime.onInstalled.addListener(() => {
+    fetchBangs().catch(() => {});
+  });
+}

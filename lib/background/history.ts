@@ -1,10 +1,27 @@
 // In-memory copy of browser history, so typing doesn't hit
-// chrome.history.search on every keystroke (~200ms each on 18k URLs).
+// browser.history.search on every keystroke (~200ms each on 18k URLs).
 //
 // Loading starts when the worker boots. A snapshot in storage.session
 // survives the worker being stopped, so waking up only fetches visits since
 // the snapshot. Without one, the most recent entries load first so search
 // works right away, and the rest fill in behind them.
+
+import { browser, type Browser } from "wxt/browser";
+import {
+  frecency,
+  textFields,
+  textScore,
+  type Signals,
+  type TextFields,
+} from "./ranking";
+
+export interface HistoryEntry extends Signals {
+  url: string;
+  title: string;
+  f: TextFields;
+}
+
+type SnapshotRow = [string, string, number, number, number];
 
 const HISTORY_MAX = 50000;
 const HISTORY_FIRST = 2000; // first, fast chunk when there's no snapshot
@@ -13,27 +30,21 @@ const SAVE_DELAY = 2000;
 // storage.session holds 10MB. A JSON string costs at most 2 bytes per char.
 const SNAPSHOT_CHARS = 4_000_000;
 
-let historyIndex = null; // Map url -> entry
+let historyIndex: Map<string, HistoryEntry> | null = null;
 let historyComplete = false; // false while only recent entries are loaded
-let historyLoad = null;
+let historyLoad: Promise<void> | null = null;
 let historyGen = 0; // bumped when history is deleted before the index loads
-let fillRemoved = null; // { all, urls } deletions seen during fillHistory()
-let saveTimer = null;
+// Deletions seen during fillHistory().
+let fillRemoved: { all: boolean; urls: Set<string> } | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-// Lowercased fields for matching, computed once per entry.
-function textFields(title, url) {
-  return {
-    // Every results page ends in "- Google Search"; don't let that match.
-    t: (title || "").replace(/ - Google Search$/, "").toLowerCase(),
-    u: (url || "").toLowerCase(),
-    host: hostOf(url),
-  };
-}
-
-function historyEntry(h, prev) {
+function historyEntry(
+  h: Browser.history.HistoryItem,
+  prev?: HistoryEntry,
+): HistoryEntry {
   const title = h.title || prev?.title || "";
   return {
-    url: h.url,
+    url: h.url ?? "",
     title,
     visits: h.visitCount || 0,
     typed: h.typedCount || 0,
@@ -42,16 +53,22 @@ function historyEntry(h, prev) {
   };
 }
 
-const fetchHistory = (startTime, maxResults) =>
-  chrome.history.search({ text: "", startTime, maxResults });
+const fetchHistory = (startTime: number, maxResults: number) =>
+  browser.history.search({ text: "", startTime, maxResults });
 
 // ---- storage.session snapshot ----
 // One JSON string of [url, title, visits, typed, last] rows, newest first.
 // (An array of arrays costs ~4x its JSON size in the session quota.)
 
-const toRow = (e) => [e.url, e.title, e.visits, e.typed, e.last];
+const toRow = (e: HistoryEntry): SnapshotRow => [
+  e.url,
+  e.title,
+  e.visits,
+  e.typed,
+  e.last,
+];
 
-const fromRow = ([url, title, visits, typed, last]) => ({
+const fromRow = ([url, title, visits, typed, last]: SnapshotRow) => ({
   url,
   title,
   visits,
@@ -73,7 +90,7 @@ async function saveHistory() {
     json = JSON.stringify(rows.slice(0, kept));
   }
   try {
-    await chrome.storage.session.set({
+    await browser.storage.session.set({
       historySnap: json,
       historySavedAt: Date.now(),
       // A trimmed snapshot gets topped up from history after restoring.
@@ -89,22 +106,22 @@ function saveHistorySoon() {
 }
 
 function dropSnapshot() {
-  return chrome.storage.session
+  return browser.storage.session
     .remove(["historySnap", "historySavedAt", "historyComplete"])
     .catch(() => {});
 }
 
 async function readSnapshot() {
   try {
-    const s = await chrome.storage.session.get([
+    const s = await browser.storage.session.get([
       "historySnap",
       "historySavedAt",
       "historyComplete",
     ]);
-    if (!s.historySnap) return null;
+    if (typeof s.historySnap !== "string") return null;
     return {
-      rows: JSON.parse(s.historySnap),
-      savedAt: s.historySavedAt || 0,
+      rows: JSON.parse(s.historySnap) as SnapshotRow[],
+      savedAt: Number(s.historySavedAt) || 0,
       complete: !!s.historyComplete,
     };
   } catch {
@@ -122,12 +139,14 @@ async function quickIndex() {
     const index = new Map(snap.rows.map((r) => [r[0], fromRow(r)]));
     // Catch up on visits made while the worker was stopped.
     const fresh = await fetchHistory(snap.savedAt - 1000, HISTORY_MAX);
-    for (const h of fresh) index.set(h.url, historyEntry(h, index.get(h.url)));
+    for (const h of fresh) {
+      if (h.url) index.set(h.url, historyEntry(h, index.get(h.url)));
+    }
     return { index, complete: snap.complete, dirty: fresh.length > 0 };
   }
   const recent = await fetchHistory(0, HISTORY_FIRST);
   return {
-    index: new Map(recent.map((h) => [h.url, historyEntry(h)])),
+    index: new Map(recent.map((h) => [h.url ?? "", historyEntry(h)])),
     complete: recent.length < HISTORY_FIRST,
     dirty: true,
   };
@@ -136,20 +155,20 @@ async function quickIndex() {
 // Load everything, keeping whatever the live index learned meanwhile.
 async function fillHistory() {
   const removed = (fillRemoved = { all: false, urls: new Set() });
-  let items;
+  let items: Browser.history.HistoryItem[];
   try {
     items = await fetchHistory(0, HISTORY_MAX);
   } finally {
     fillRemoved = null;
   }
   const full = removed.all
-    ? new Map()
+    ? new Map<string, HistoryEntry>()
     : new Map(
         items
-          .filter((h) => !removed.urls.has(h.url))
-          .map((h) => [h.url, historyEntry(h)]),
+          .filter((h) => h.url && !removed.urls.has(h.url))
+          .map((h) => [h.url ?? "", historyEntry(h)]),
       );
-  for (const [url, e] of historyIndex) {
+  for (const [url, e] of historyIndex ?? []) {
     const old = full.get(url);
     if (!old || e.last >= old.last) full.set(url, e);
   }
@@ -157,7 +176,7 @@ async function fillHistory() {
   historyComplete = true;
 }
 
-function loadHistory() {
+export function loadHistory(): Promise<void> {
   historyLoad ??= (async () => {
     const gen = historyGen;
     const { index, complete, dirty } = await quickIndex();
@@ -177,11 +196,14 @@ function loadHistory() {
 }
 
 // Best-matching entries (text match + frecency), at most HISTORY_TOP.
-async function searchHistory(q, words) {
+export async function searchHistory(
+  q: string,
+  words: string[],
+): Promise<HistoryEntry[]> {
   if (!historyIndex) {
     // Still loading: answer this one the slow way.
     loadHistory();
-    const items = await chrome.history.search({
+    const items = await browser.history.search({
       text: q,
       maxResults: 100,
       startTime: 0,
@@ -189,7 +211,7 @@ async function searchHistory(q, words) {
     return items.map((h) => historyEntry(h));
   }
   const now = Date.now();
-  const hits = [];
+  const hits: { e: HistoryEntry; score: number }[] = [];
   for (const e of historyIndex.values()) {
     const text = textScore(words, e.f);
     if (text > 0) hits.push({ e, score: 3 * text + frecency(e, now) });
@@ -202,39 +224,42 @@ async function searchHistory(q, words) {
 
 // ---- keeping it in sync ----
 
-// Visits while the index isn't loaded are picked up by the catch-up
-// fetch in quickIndex(), so they need no handling here.
-chrome.history.onVisited.addListener((h) => {
-  if (!historyIndex) return;
-  historyIndex.set(h.url, historyEntry(h, historyIndex.get(h.url)));
-  saveHistorySoon();
-});
+/** Call synchronously from the background's main(). */
+export function registerHistory() {
+  // Visits while the index isn't loaded are picked up by the catch-up
+  // fetch in quickIndex(), so they need no handling here.
+  browser.history.onVisited.addListener((h) => {
+    if (!historyIndex || !h.url) return;
+    historyIndex.set(h.url, historyEntry(h, historyIndex.get(h.url)));
+    saveHistorySoon();
+  });
 
-chrome.history.onVisitRemoved.addListener(({ allHistory, urls = [] }) => {
-  if (!historyIndex) {
-    // Can't patch a snapshot we haven't loaded; throw it away instead.
-    historyGen++;
-    dropSnapshot();
-    return;
-  }
-  if (allHistory) historyIndex.clear();
-  else urls.forEach((u) => historyIndex.delete(u));
-  if (fillRemoved) {
-    if (allHistory) fillRemoved.all = true;
-    else urls.forEach((u) => fillRemoved.urls.add(u));
-  }
-  saveHistorySoon();
-});
+  browser.history.onVisitRemoved.addListener(({ allHistory, urls = [] }) => {
+    if (!historyIndex) {
+      // Can't patch a snapshot we haven't loaded; throw it away instead.
+      historyGen++;
+      dropSnapshot();
+      return;
+    }
+    if (allHistory) historyIndex.clear();
+    else urls.forEach((u) => historyIndex?.delete(u));
+    if (fillRemoved) {
+      if (allHistory) fillRemoved.all = true;
+      else urls.forEach((u) => fillRemoved?.urls.add(u));
+    }
+    saveHistorySoon();
+  });
 
-// Titles usually arrive after the visit event.
-chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  const e = change.title && historyIndex?.get(tab.url);
-  if (!e || e.title === change.title) return;
-  e.title = change.title;
-  e.f = textFields(change.title, e.url);
-  saveHistorySoon();
-});
+  // Titles usually arrive after the visit event.
+  browser.tabs.onUpdated.addListener((_tabId, change, tab) => {
+    const e = change.title && tab.url ? historyIndex?.get(tab.url) : undefined;
+    if (!e || !change.title || e.title === change.title) return;
+    e.title = change.title;
+    e.f = textFields(change.title, e.url);
+    saveHistorySoon();
+  });
 
-// Start now: the worker usually wakes (on a visit, a tab event) well
-// before the panel opens.
-loadHistory();
+  // Start now: the worker usually wakes (on a visit, a tab event) well
+  // before the panel opens.
+  loadHistory();
+}
