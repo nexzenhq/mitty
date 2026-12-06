@@ -1,4 +1,4 @@
-<img width="48" height="48" alt="mitty5" src="https://github.com/ardzero/mitty/blob/main/assets/mitty.svg" /> # Mitty Search (⚠️WIP)
+# <img width="32" height="32" alt="mitty5" src="https://github.com/ardzero/mitty/blob/main/assets/mitty.svg" /> Mitty Search (WIP)
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
 
