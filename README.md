@@ -13,7 +13,7 @@ bun install
 bun run dev        # opens Chrome with the extension loaded and hot reload
 bun run build      # production build in .output/chrome-mv3
 bun run zip        # store-ready zip in .output/
-bun run compile    # type check
+bun check          # type check
 bun run format     # prettier
 ```
 
