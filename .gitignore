@@ -7,3 +7,4 @@ stats.html
 *.zip
 *.crx
 *.pem
+.vscode
