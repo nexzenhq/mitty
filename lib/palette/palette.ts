@@ -4,7 +4,13 @@
 import { browser } from "wxt/browser";
 import type { Item, Kind, Message, Scope } from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
-import { GOOGLE_SVG, MITTY_SVG, SEARCH_SVG, VIEW_SVG } from "./icons";
+import {
+  COMMAND_SVG,
+  GOOGLE_SVG,
+  MITTY_SVG,
+  SEARCH_SVG,
+  VIEW_SVG,
+} from "./icons";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
 
@@ -112,7 +118,8 @@ export function startPalette() {
 
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
-      if (view) ico.innerHTML = view;
+      const svg = view ?? (item.id ? COMMAND_SVG[item.id] : undefined);
+      if (svg) ico.innerHTML = svg;
       else if (item.glyph) ico.textContent = item.glyph;
       else if (item.kind === "search")
         ico.innerHTML = SEARCH_SVG.replace(/18/g, "13");
@@ -273,8 +280,11 @@ export function startPalette() {
       .map((t): Item => ({ kind: "search", title: t, suggest: true }));
     if (!rows.length) return;
     const keep = rowKey(items[sel]);
+    // Promoted commands (views, New Tab) sit above the typed query row;
+    // only look for the trailing command block after it.
+    const typed = items.findIndex((i) => i.kind === "search");
     let at = items.findIndex(
-      (i) => i.kind === "command" && !i.id?.startsWith("mode:"),
+      (i, n) => n > typed && i.kind === "command" && !i.id?.startsWith("mode:"),
     );
     if (at < 0) at = items.length;
     items = [...items.slice(0, at), ...rows, ...items.slice(at)];

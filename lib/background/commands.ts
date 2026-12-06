@@ -4,7 +4,7 @@ import { browser } from "wxt/browser";
 import type { Context, Item } from "../types";
 
 /**
- * Set by the "Chrome New Tab page" command so the new tab listener lets its
+ * Set by the "Chrome default New Tab" command so the new tab listener lets its
  * tab through instead of replacing it with the palette.
  */
 export const newTabGate = { allowNext: false };
@@ -55,7 +55,7 @@ const PAGES: Item[] = (
 
 const ACTIONS: Item[] = (
   [
-    ["new-tab-page", "Chrome New Tab page", "⊞", "newtab default google ntp"],
+    ["new-tab-page", "Chrome default New Tab", "⊞", "newtab page google ntp"],
     ["new-window", "New window", "▢", ""],
     ["new-incognito", "New incognito window", "◒", "private"],
     ["reopen-closed", "Reopen closed tab", "↶", "undo restore"],
