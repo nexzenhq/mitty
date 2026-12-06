@@ -2,9 +2,9 @@
 // the fallback window (entrypoints/panel).
 
 import { browser } from "wxt/browser";
-import type { Item, Kind, Message } from "../types";
+import type { Item, Kind, Message, Scope } from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
-import { GOOGLE_SVG, MITTY_SVG, SEARCH_SVG } from "./icons";
+import { GOOGLE_SVG, MITTY_SVG, SEARCH_SVG, VIEW_SVG } from "./icons";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
 
@@ -26,7 +26,17 @@ const KIND_LABEL: Record<Kind, string> = {
   command: "",
 };
 
-function send(msg: { type: "query"; q: string }): Promise<Item[] | undefined>;
+const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
+  bookmarks: { label: "Bookmarks", placeholder: "Search bookmarks..." },
+  history: { label: "History", placeholder: "Search history..." },
+};
+const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
+
+function send(msg: {
+  type: "query";
+  q: string;
+  scope?: Scope;
+}): Promise<Item[] | undefined>;
 function send(msg: { type: "suggest"; q: string }): Promise<string[]>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
@@ -48,6 +58,7 @@ export function startPalette() {
   let list!: HTMLUListElement;
   let foot!: HTMLDivElement;
   let panel!: HTMLDivElement;
+  let chip!: HTMLButtonElement;
 
   let items: Item[] = [];
   let sel = 0;
@@ -55,6 +66,8 @@ export function startPalette() {
   let busy = false; // a query is in flight
   let again = false; // input changed while busy
   let lastQuery = "";
+  // Set inside a "Search Bookmarks" / "Search History" view.
+  let scope: Scope | null = null;
   let prevFocus: Element | null = null;
   let menu: {
     el: HTMLDivElement;
@@ -97,12 +110,15 @@ export function startPalette() {
       const li = el("li", i === sel ? "on" : "");
       li.dataset.kind = item.kind;
 
-      const ico = el("span", "ico");
-      if (item.glyph) ico.textContent = item.glyph;
+      const view = item.id ? VIEW_SVG[item.id] : undefined;
+      const ico = el("span", view ? "ico view" : "ico");
+      if (view) ico.innerHTML = view;
+      else if (item.glyph) ico.textContent = item.glyph;
       else if (item.kind === "search")
         ico.innerHTML = SEARCH_SVG.replace(/18/g, "13");
       else if (item.icon) {
         const img = el("img");
+        img.loading = "lazy"; // up to 100 rows in a view; most offscreen
         img.src = item.icon;
         img.onerror = () =>
           ico.replaceChildren((hostname(item.url)[0] || "?").toUpperCase());
@@ -129,7 +145,8 @@ export function startPalette() {
       li.append(ico, txt, tag);
       li.addEventListener("click", () => {
         if (menu) return closeMenu();
-        sel = i;
+        sel = items.indexOf(item); // rows can be removed in place
+
         runAction(item, actionsFor(item)[0]);
       });
       list.append(li);
@@ -205,10 +222,12 @@ export function startPalette() {
     const id = ++seq;
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
-    const suggestions = send({ type: "suggest", q });
+    const suggestions = scope
+      ? Promise.resolve([])
+      : send({ type: "suggest", q });
     let res: Item[] | undefined;
     try {
-      res = await send({ type: "query", q });
+      res = await send({ type: "query", q, ...(scope && { scope }) });
     } finally {
       busy = false;
       if (again) {
@@ -217,7 +236,16 @@ export function startPalette() {
       }
     }
     if (id !== seq || !host) return;
-    items = res || [];
+    const next = res || [];
+    // Same rows as shown (say, the refresh after an in-place removal):
+    // keep the DOM (and the items its handlers hold) instead of
+    // rebuilding up to 100 rows.
+    const same =
+      q === lastQuery &&
+      next.length === items.length &&
+      next.every((r, i) => rowKey(r) === rowKey(items[i]));
+    if (same) return;
+    items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
     if (q !== lastQuery) sel = 0;
     lastQuery = q;
@@ -245,7 +273,9 @@ export function startPalette() {
       .map((t): Item => ({ kind: "search", title: t, suggest: true }));
     if (!rows.length) return;
     const keep = rowKey(items[sel]);
-    let at = items.findIndex((i) => i.kind === "command");
+    let at = items.findIndex(
+      (i) => i.kind === "command" && !i.id?.startsWith("mode:"),
+    );
     if (at < 0) at = items.length;
     items = [...items.slice(0, at), ...rows, ...items.slice(at)];
     sel = Math.max(
@@ -377,6 +407,11 @@ export function startPalette() {
     action: PaletteAction | undefined,
   ) {
     if (!item || !action) return;
+    if (action.id === "open" && item.id?.startsWith("mode:")) {
+      closeMenu();
+      setScope(item.id.slice("mode:".length) as Scope);
+      return;
+    }
     if (action.id === "complete") {
       completeBang(item);
       return;
@@ -387,8 +422,18 @@ export function startPalette() {
       return;
     }
     if (action.stay) {
-      await send({ type: "act", item, action: action.id });
+      // Drop the row now; the worker can take a while (deleteUrl on a big
+      // history), and the refresh afterwards reconciles.
       closeMenu();
+      const at = items.indexOf(item);
+      if (at >= 0) {
+        items = items.filter((i) => i !== item);
+        list.children[at]?.remove();
+        sel = Math.min(sel, Math.max(items.length - 1, 0));
+        paintSel();
+        if (IS_WINDOW) fitWindow();
+      }
+      await send({ type: "act", item, action: action.id });
       refresh();
       return;
     }
@@ -396,6 +441,18 @@ export function startPalette() {
     await send({ type: "act", item, action: action.id });
     // Fallback window: close it if the action didn't already.
     if (IS_WINDOW) send({ type: "close" });
+  }
+
+  // Enter or leave a one-source view; the input starts empty either way.
+  function setScope(next: Scope | null) {
+    scope = next;
+    chip.hidden = !next;
+    chip.textContent = next ? SCOPES[next].label : "";
+    input.placeholder = next ? SCOPES[next].placeholder : ROOT_PLACEHOLDER;
+    input.value = "";
+    sel = 0;
+    input.focus();
+    refresh();
   }
 
   // Swap the trailing "!y" for the chosen "!yt ", Raycast-style.
@@ -478,7 +535,14 @@ export function startPalette() {
       return;
     }
 
-    if (e.key === "Escape") {
+    // Esc, or Backspace on an empty input, leaves a view before closing.
+    if (
+      scope &&
+      (e.key === "Escape" || (e.key === "Backspace" && !input.value))
+    ) {
+      e.preventDefault();
+      setScope(null);
+    } else if (e.key === "Escape") {
       e.preventDefault();
       close();
     } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
@@ -530,13 +594,17 @@ export function startPalette() {
     const bar = el("div", "bar");
     bar.innerHTML = MITTY_SVG;
     input = el("input");
-    input.placeholder = "Search, enter address, !bang, or > for commands";
+    input.placeholder = ROOT_PLACEHOLDER;
+    chip = el("button", "scope");
+    chip.hidden = true;
+    chip.title = "Back to all results";
+    chip.addEventListener("click", () => setScope(null));
     input.spellcheck = false;
     input.autocomplete = "off";
     list = el("ul", "results");
     list.addEventListener("scroll", updateFade, { passive: true });
     foot = el("div", "foot");
-    bar.append(input);
+    bar.append(chip, input);
     panel.append(bar, list, foot);
     scrim.append(panel);
     root.append(scrim);
@@ -567,6 +635,7 @@ export function startPalette() {
     host.remove();
     host = null;
     menu = null;
+    scope = null;
     lastQuery = "";
     sel = 0;
     if (IS_WINDOW) {

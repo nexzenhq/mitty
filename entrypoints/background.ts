@@ -1,6 +1,7 @@
 import { browser, type Browser } from "wxt/browser";
 import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
+import { registerBookmarks } from "@/lib/background/bookmarks";
 import { newTabGate } from "@/lib/background/commands";
 import { registerHistory } from "@/lib/background/history";
 import {
@@ -11,7 +12,7 @@ import {
   registerPopup,
   resizePopup,
 } from "@/lib/background/popup";
-import { query, suggest } from "@/lib/background/search";
+import { query, scopedQuery, suggest } from "@/lib/background/search";
 import type { Context, Message } from "@/lib/types";
 
 // The overlay script, built from entrypoints/overlay.ts.
@@ -22,6 +23,7 @@ const OVERLAY = "/overlay.js";
 export default defineBackground(() => {
   registerHistory();
   registerBangs();
+  registerBookmarks();
   registerPopup();
 
   browser.commands.onCommand.addListener(async (command, tab) => {
@@ -66,7 +68,9 @@ export default defineBackground(() => {
         : { windowId: originWindowId(), tabId: null };
       switch (msg.type) {
         case "query":
-          query(msg.q).then(reply);
+          (msg.scope ? scopedQuery(msg.q, msg.scope) : query(msg.q)).then(
+            reply,
+          );
           return true;
         case "suggest":
           suggest(msg.q).then(reply);

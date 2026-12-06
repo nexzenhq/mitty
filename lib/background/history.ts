@@ -37,6 +37,10 @@ let historyGen = 0; // bumped when history is deleted before the index loads
 // Deletions seen during fillHistory().
 let fillRemoved: { all: boolean; urls: Set<string> } | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+// URLs whose deleteUrl() is still running: kept out of every result, even
+// ones from a snapshot or index that finishes loading meanwhile.
+const deleting = new Set<string>();
+const notDeleting = (e: { url: string }) => !deleting.has(e.url);
 
 function historyEntry(
   h: Browser.history.HistoryItem,
@@ -165,10 +169,13 @@ async function fillHistory() {
     ? new Map<string, HistoryEntry>()
     : new Map(
         items
-          .filter((h) => h.url && !removed.urls.has(h.url))
+          .filter(
+            (h) => h.url && !removed.urls.has(h.url) && !deleting.has(h.url),
+          )
           .map((h) => [h.url ?? "", historyEntry(h)]),
       );
   for (const [url, e] of historyIndex ?? []) {
+    if (deleting.has(url)) continue;
     const old = full.get(url);
     if (!old || e.last >= old.last) full.set(url, e);
   }
@@ -185,6 +192,7 @@ export function loadHistory(): Promise<void> {
       historyLoad = null;
       return;
     }
+    deleting.forEach((u) => index.delete(u));
     historyIndex = index;
     historyComplete = complete;
     if (!complete) await fillHistory();
@@ -208,7 +216,7 @@ export async function searchHistory(
       maxResults: 100,
       startTime: 0,
     });
-    return items.map((h) => historyEntry(h));
+    return items.map((h) => historyEntry(h)).filter(notDeleting);
   }
   const now = Date.now();
   const hits: { e: HistoryEntry; score: number }[] = [];
@@ -220,6 +228,43 @@ export async function searchHistory(
     .sort((a, b) => b.score - a.score)
     .slice(0, HISTORY_TOP)
     .map((h) => h.e);
+}
+
+/** The most recently visited entries, newest first. */
+export async function recentHistory(limit: number): Promise<HistoryEntry[]> {
+  if (!historyIndex) {
+    loadHistory();
+    const items = await fetchHistory(0, limit + deleting.size);
+    return items
+      .map((h) => historyEntry(h))
+      .filter(notDeleting)
+      .slice(0, limit);
+  }
+  // Top-K in one pass instead of sorting all ~50k entries (~0.5ms vs ~11ms).
+  const top: HistoryEntry[] = [];
+  for (const e of historyIndex.values()) {
+    if (top.length === limit && e.last <= (top[limit - 1]?.last ?? 0)) continue;
+    let i = top.length;
+    while (i > 0 && (top[i - 1]?.last ?? 0) < e.last) i--;
+    top.splice(i, 0, e);
+    if (top.length > limit) top.pop();
+  }
+  return top;
+}
+
+/**
+ * Delete a URL from history. It leaves the index (and any index still
+ * loading) at once, since Chrome's deleteUrl() can take a while.
+ */
+export async function removeHistory(url: string) {
+  deleting.add(url);
+  if (historyIndex?.delete(url)) saveHistorySoon();
+  fillRemoved?.urls.add(url);
+  try {
+    await browser.history.deleteUrl({ url });
+  } finally {
+    deleting.delete(url);
+  }
 }
 
 // ---- keeping it in sync ----

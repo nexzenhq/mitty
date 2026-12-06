@@ -2,7 +2,7 @@
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
 
-Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`.
+Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "Search History" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
 
 ## Development
 
