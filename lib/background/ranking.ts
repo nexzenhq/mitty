@@ -24,6 +24,15 @@ export function hostOf(url: string | undefined): string {
   }
 }
 
+/** Host with its port ("localhost:5173"), so the port can be matched too. */
+function hostWithPort(url: string | undefined): string {
+  try {
+    return new URL(url ?? "").host.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
 export function textFields(
   title: string | undefined,
   url: string | undefined,
@@ -32,7 +41,7 @@ export function textFields(
     // Every results page ends in "- Google Search"; don't let that match.
     t: (title || "").replace(/ - Google Search$/, "").toLowerCase(),
     u: (url || "").toLowerCase(),
-    host: hostOf(url),
+    host: hostWithPort(url),
   };
 }
 
