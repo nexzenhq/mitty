@@ -575,7 +575,8 @@ export function startPalette() {
       close();
     } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
       e.preventDefault();
-      sel = Math.min(sel + 1, items.length - 1);
+      // Down from the last row jumps to the first one.
+      sel = sel < items.length - 1 ? sel + 1 : 0;
       paintSel();
     } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
       e.preventDefault();
