@@ -575,11 +575,17 @@ export function startPalette() {
       close();
     } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
       e.preventDefault();
-      sel = Math.min(sel + 1, items.length - 1);
+      // Shift moves 5 rows, stopping at the last; Down from there wraps.
+      const last = items.length - 1;
+      sel = sel < last ? Math.min(sel + (e.shiftKey ? 5 : 1), last) : 0;
       paintSel();
     } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
       e.preventDefault();
-      sel = Math.max(sel - 1, 0);
+      // Shift moves 5 rows, stopping at the top; Up from there wraps.
+      sel =
+        sel > 0
+          ? Math.max(sel - (e.shiftKey ? 5 : 1), 0)
+          : Math.max(items.length - 1, 0);
       paintSel();
     } else {
       const hit = shortcutFor(e);
