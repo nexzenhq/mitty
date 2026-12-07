@@ -105,17 +105,19 @@ export function typoLimit(len: number): number {
 /**
  * Fewest typos between `w` and some start of `s` (Damerau-Levenshtein
  * without repeated edits), and how many letters of `s` that start covers.
- * Gives up past `max`: `d` is then Infinity.
+ * With `whole`, only all of `s` counts. Gives up past `max`: `d` is then
+ * Infinity.
  */
 export function prefixTypos(
   w: string,
   s: string,
   max: number,
+  whole = false,
 ): { d: number; len: number } {
   const m = w.length;
   const n = Math.min(s.length, m + max);
   const miss = { d: Infinity, len: 0 };
-  if (n < m - max) return miss;
+  if (n < m - max || (whole && n < s.length)) return miss;
   let prev2: number[] = [];
   let prev = Array.from({ length: n + 1 }, (_, j) => j);
   for (let i = 1; i <= m; i++) {
@@ -136,15 +138,23 @@ export function prefixTypos(
   }
   let d = Infinity;
   let len = 0;
-  for (let j = 0; j <= n; j++) {
+  for (let j = whole ? n : 0; j <= n; j++) {
     if (prev[j]! <= d) [d, len] = [prev[j]!, j];
   }
   return d <= max ? { d, len } : miss;
 }
 
-/** Does `w` start some word of `s`, allowing typoLimit() typos? */
+/** Does `w` start `s`, allowing typoLimit() typos? */
 export function nearPrefix(w: string, s: string): boolean {
   return s.startsWith(w) || prefixTypos(w, s, typoLimit(w.length)).d < Infinity;
+}
+
+/** Is `w` all of `s`, allowing typoLimit() typos? */
+export function nearWord(w: string, s: string): boolean {
+  if (w === s) return true;
+  const max = typoLimit(w.length);
+  if (!max || Math.abs(w.length - s.length) > max) return false;
+  return prefixTypos(w, s, max, true).d < Infinity;
 }
 
 const WORD = /[\p{L}\p{N}]+/gu;
