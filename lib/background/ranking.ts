@@ -162,18 +162,22 @@ const vocab: string[] = [];
 const vocabIds = new Map<string, number>();
 
 function tokenIds(text: string): number[] {
-  const ids = new Set<number>();
-  for (const [tok] of text.matchAll(WORD)) {
+  // Runs for every history entry at startup, so it stays lean: one regex
+  // pass, no Set (titles have few words, so includes() is cheap).
+  const ids: number[] = [];
+  for (const tok of text.match(WORD) ?? []) {
+    if (tok.length < 2) continue;
     // Numbers only ever match exactly.
-    if (tok.length < 2 || /^\d+$/.test(tok)) continue;
+    const c = tok.charCodeAt(0);
+    if (c >= 48 && c <= 57 && /^\d+$/.test(tok)) continue;
     let id = vocabIds.get(tok);
     if (id === undefined) {
       id = vocab.push(tok) - 1;
       vocabIds.set(tok, id);
     }
-    ids.add(id);
+    if (!ids.includes(id)) ids.push(id);
   }
-  return [...ids];
+  return ids;
 }
 
 interface TypoHits {
