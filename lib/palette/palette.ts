@@ -127,6 +127,7 @@ export function startPalette() {
 
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
+      if (item.kind === "tab") ico.classList.add("open");
       const svg = view ?? (item.id ? COMMAND_SVG[item.id] : undefined);
       if (svg) ico.innerHTML = svg;
       else if (item.glyph) ico.textContent = item.glyph;

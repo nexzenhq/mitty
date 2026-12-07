@@ -186,12 +186,26 @@ li {
   font-weight: 600;
   background: var(--chip);
   color: var(--fg);
-  overflow: hidden;
+  position: relative;
 
   img {
     width: 18px;
     height: 18px;
     display: block;
+    border-radius: inherit;
+  }
+
+  /* Open in a tab right now: green dot on the favicon's corner. */
+  &.open::after {
+    content: "";
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #30d158;
+    box-shadow: 0 0 0 1.5px light-dark(#f4f4f5, #18181b);
   }
 
   /* Palette views get the Mitty orange so they stand out from pages. */
