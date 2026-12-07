@@ -179,45 +179,70 @@ function tokenIds(text: string): number[] {
 interface TypoHits {
   /** Vocabulary words checked so far. */
   n: number;
-  /** Word id -> typos. */
-  hits: Map<number, number>;
+  /** Ids of words within the limit, exact prefixes included. */
+  near: number[];
+  /** Word id -> typos, 0 for none. Exact prefixes stay 0: an entry with one
+   * already matched exactly, so only real typos are worth looking up. */
+  typos: Uint8Array;
+  /** Any word with typos > 0? If not, no entry can be a typo match. */
+  any: boolean;
 }
 const typoCache = new Map<string, TypoHits>();
+// textScore asks once per entry for the same few words: skip the Map then.
+let lastWord = "";
+let lastHits: TypoHits | null = null;
 
-function typoHits(w: string): Map<number, number> {
+function addHit(c: TypoHits, id: number, d: number) {
+  c.near.push(id);
+  if (!d) return;
+  if (id >= c.typos.length) {
+    const grown = new Uint8Array(Math.max(vocab.length, id + 1) * 1.5);
+    grown.set(c.typos);
+    c.typos = grown;
+  }
+  c.typos[id] = d;
+  c.any = true;
+}
+
+function typoHits(w: string): TypoHits {
+  if (w === lastWord && lastHits && lastHits.n === vocab.length) {
+    return lastHits;
+  }
+  const max = typoLimit(w.length);
   let c = typoCache.get(w);
   if (!c) {
     if (typoCache.size > 64) typoCache.clear();
-    const max = typoLimit(w.length);
-    c = { n: 0, hits: new Map() };
+    c = { n: 0, near: [], typos: new Uint8Array(0), any: false };
     // "bokma" after "bokm": with the same limit, only words that were near
     // the shorter prefix can be near the longer one.
     const parent = typoCache.get(w.slice(0, -1));
     if (parent && typoLimit(w.length - 1) === max) {
-      for (const id of parent.hits.keys()) {
+      for (const id of parent.near) {
         const { d } = prefixTypos(w, vocab[id]!, max);
-        if (d < Infinity) c.hits.set(id, d);
+        if (d < Infinity) addHit(c, id, d);
       }
       c.n = parent.n;
     }
     typoCache.set(w, c);
   }
-  const max = typoLimit(w.length);
   for (; c.n < vocab.length; c.n++) {
     const { d } = prefixTypos(w, vocab[c.n]!, max);
-    if (d < Infinity) c.hits.set(c.n, d);
+    if (d < Infinity) addHit(c, c.n, d);
   }
-  return c.hits;
+  lastWord = w;
+  lastHits = c;
+  return c;
 }
 
 /** Fewest typos for `w` against the entry's words; 0 for no match. */
 function typosIn(w: string, ids: number[]): number {
   if (!typoLimit(w.length)) return 0;
-  const hits = typoHits(w);
+  const { any, typos } = typoHits(w);
+  if (!any) return 0;
   let best = 0;
   for (const id of ids) {
-    const d = hits.get(id);
-    if (d !== undefined && (!best || d < best)) best = d || 1;
+    const d = typos[id] ?? 0;
+    if (d && (!best || d < best)) best = d;
   }
   return best;
 }
