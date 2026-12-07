@@ -579,7 +579,8 @@ export function startPalette() {
       paintSel();
     } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
       e.preventDefault();
-      sel = Math.max(sel - 1, 0);
+      // Up from the top row jumps to the last one.
+      sel = sel > 0 ? sel - 1 : Math.max(items.length - 1, 0);
       paintSel();
     } else {
       const hit = shortcutFor(e);
