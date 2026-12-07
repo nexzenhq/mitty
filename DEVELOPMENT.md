@@ -9,6 +9,23 @@ described in [`perf/HARNESS.md`](perf/HARNESS.md). The numbers below come
 from instrumented builds, so they are not directly comparable with timings from
 a different setup.
 
+## 2026-12-07: Typo-tolerant search fixes
+
+- **Data:** [`perf/2026-12-07-fuzzy-search-fixes.json`](perf/2026-12-07-fuzzy-search-fixes.json)
+- **Builds:** main `aaee9fb` versus fuzzy-search `980ba35`
+- **Setup:** Same headful Chromium 159 and machine, six sessions per variant, alternating A/C and C/A, at least 48 valid samples for all 38 scenarios. 3662/3664 attempts succeeded, including 192 verified cold restarts.
+- **Dataset:** 18338 URLs, 46430 visits, 136 bookmarks, 8177 vocabulary words in C. Shared-read seed passed SQLite integrity checks with Chrome open.
+
+22/38 scenarios meet the harness regression rule against A, versus 26/38 in the first run. C's p95 improved over first-run B in 17/38 scenarios. The JSON lists every tuple, flag and B delta. Cross-run comparisons include scheduling noise and a seed increase of 15 URLs and 81 visits.
+
+Two local render attempts failed and remain in the report. An additional fresh A/C pair collected eight attempts per variant for the affected scenario. Heap and frame aggregates still use the original six sessions.
+
+Heap medians were 20.43 MiB in A and 15.65 MiB in C without forced GC. Busy-canvas typing frame p50/p95/p99 was 6.1/6.2/6.5 ms in A and 6.1/6.2/6.45 ms in C. All six C sessions returned Search Bangs at rank 1, Extensions at rank 16, and the requested host for the three typo checks.
+
+Two additional warm C sessions profiled 30 queries per fixture at 100 us. Ranking functions account for 60.26% of self sampled time, `searchHistory`/`query` for 5.69%, and idle for 28.6%. Idle includes Chrome API waits and automation gaps; CPU sampling cannot separate them. Top functions and both profiles' summaries are in the report.
+
+Preliminary attempts were discarded after correcting CDP selection and diagnostic placement. Every final session verified a complete snapshot. Builds stayed in temporary copies; seed, profiles, copies and harness were deleted before commit.
+
 ## 2026-12-07: Typo-tolerant search
 
 - **Data:** [`perf/2026-12-07-fuzzy-search.json`](perf/2026-12-07-fuzzy-search.json)
