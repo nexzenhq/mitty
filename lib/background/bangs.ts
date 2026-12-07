@@ -2,7 +2,7 @@
 
 import { browser } from "wxt/browser";
 import type { Item } from "../types";
-import { looseMatches } from "./ranking";
+import { nearPrefix, typoLimit } from "./ranking";
 
 /** [trigger, name, domain, url, rank] */
 type BangRow = [string, string, string, string, number];
@@ -105,8 +105,16 @@ const CUSTOM_TRIGGERS = new Set(CUSTOM_BANGS.map(([t]) => t));
 let bangByTrigger = new Map<string, Bang>();
 let bangsByRank: Bang[] = []; // sorted by popularity, for autocomplete
 let bangLoad: Promise<void> | null = null;
+// Distinct word -> bangs with it in trigger, name or domain. Built on the
+// first typo search; ~21k words for ~13.5k bangs, so each typed word is
+// checked once per distinct word instead of once per bang word.
+let bangWords: Map<string, Bang[]> | null = null;
+// Typed word -> its near words in bangWords.
+const nearCache = new Map<string, string[]>();
 
 function indexBangs(list: BangRow[]) {
+  bangWords = null;
+  nearCache.clear();
   bangsByRank = [
     ...CUSTOM_BANGS,
     ...list.filter(([t]) => !CUSTOM_TRIGGERS.has(t)),
@@ -220,6 +228,38 @@ const hintRow = (b: Bang): Item => ({
   label: "Complete",
 });
 
+const bangHay = (b: Bang) => `${b.t} ${b.s} ${b.d}`.toLowerCase();
+
+// Bangs with a word within typoLimit() typos of `w`.
+function nearBangs(w: string): Set<Bang> {
+  if (!bangWords) {
+    bangWords = new Map();
+    for (const b of bangsByRank) {
+      for (const tok of new Set(bangHay(b).match(/[\p{L}\p{N}]+/gu))) {
+        const list = bangWords.get(tok);
+        if (list) list.push(b);
+        else bangWords.set(tok, [b]);
+      }
+    }
+  }
+  let toks = nearCache.get(w);
+  if (!toks) {
+    // "yuot" after "yuo": with the same limit, only words near the shorter
+    // prefix can be near the longer one.
+    const parent = nearCache.get(w.slice(0, -1));
+    const pool =
+      parent && typoLimit(w.length - 1) === typoLimit(w.length)
+        ? parent
+        : bangWords.keys();
+    toks = [...pool].filter((tok) => nearPrefix(w, tok));
+    if (nearCache.size > 64) nearCache.clear();
+    nearCache.set(w, toks);
+  }
+  const out = new Set<Bang>();
+  for (const tok of toks) bangWords.get(tok)!.forEach((b) => out.add(b));
+  return out;
+}
+
 /**
  * Rows for the "Search Bangs" view. Matches on trigger, site name or domain;
  * an exact trigger goes first, then trigger prefixes, then other exact
@@ -234,13 +274,20 @@ export async function searchBangs(
   if (!ws.length) return bangsByRank.slice(0, limit).map(hintRow);
   const first = ws.length === 1 ? ws[0] : "";
   const tiers: Bang[][] = [[], [], [], []];
+  // Short words only match exactly.
+  const near = ws.map((w) => (typoLimit(w.length) ? nearBangs(w) : null));
+  const fuzzy = near.some(Boolean);
   for (const b of bangsByRank) {
-    const hay = `${b.t} ${b.s} ${b.d}`.toLowerCase();
+    const hay = bangHay(b);
     if (ws.every((w) => hay.includes(w))) {
       tiers[b.t === first ? 0 : first && b.t.startsWith(first) ? 1 : 2]!.push(
         b,
       );
-    } else if (tiers[3]!.length < limit && looseMatches(ws, hay)) {
+    } else if (
+      fuzzy &&
+      tiers[3]!.length < limit &&
+      ws.every((w, i) => hay.includes(w) || near[i]?.has(b))
+    ) {
       tiers[3]!.push(b);
     }
   }

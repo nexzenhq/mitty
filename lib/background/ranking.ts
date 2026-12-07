@@ -225,10 +225,14 @@ function typosIn(w: string, ids: number[]): number {
 /** Does every word appear in the text, exactly or within typoLimit()? */
 export function looseMatches(words: string[], text: string): boolean {
   const hay = text.toLowerCase();
-  const toks = [...hay.matchAll(WORD)].map(([t]) => t);
-  return words.every(
-    (w) => hay.includes(w) || toks.some((t) => nearPrefix(w, t)),
-  );
+  let toks: string[] | undefined;
+  return words.every((w) => {
+    if (hay.includes(w)) return true;
+    // Short words only match exactly; skip splitting the text for them.
+    if (!typoLimit(w.length)) return false;
+    toks ??= hay.match(WORD) ?? [];
+    return toks.some((t) => nearPrefix(w, t));
+  });
 }
 
 /**
