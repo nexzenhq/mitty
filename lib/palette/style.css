@@ -227,6 +227,13 @@ li {
   color: var(--muted);
 }
 
+/* Letters the query matched, typos included. */
+mark {
+  background: none;
+  color: inherit;
+  font-weight: 650;
+}
+
 .tag {
   flex: none;
   display: flex;

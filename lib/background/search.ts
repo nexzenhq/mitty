@@ -10,7 +10,7 @@ import {
   DAY,
   frecency,
   hostOf,
-  matches,
+  nearPrefix,
   textFields,
   textScore,
   type TextFields,
@@ -81,7 +81,7 @@ export async function query(raw: string): Promise<Item[]> {
   const none = () => [];
   const [rawTabs, bookmarks, commands, history] = await Promise.all([
     browser.tabs.query({}),
-    q ? browser.bookmarks.search(q).catch(none) : [],
+    q ? searchBookmarks(words, 20).catch(none) : [],
     q.length >= 2 ? findCommands(q).catch(none) : [],
     q ? searchHistory(q, words).catch(none) : [],
     loadUsage(),
@@ -125,18 +125,18 @@ export async function query(raw: string): Promise<Item[]> {
   };
 
   history.forEach((h) => add(h.url, h.title, "history", h));
-  bookmarks
-    .filter((b) => b.url)
-    .slice(0, 20)
-    .forEach((b) => add(b.url, b.title, "bookmark", { last: b.dateLastUsed }));
-  tabs
-    .filter((t) => matches(words, t.title, t.url))
-    .forEach((t) =>
-      add(t.url, t.title, "tab", {
-        last: t.lastAccessed,
-        tab: { tabId: t.id, windowId: t.windowId, title: t.title || t.url! },
-      }),
-    );
+  bookmarks.forEach((b) =>
+    add(b.url, b.title, "bookmark", { last: b.used, f: b.f }),
+  );
+  for (const t of tabs) {
+    const f = textFields(t.title, t.url);
+    if (textScore(words, f) <= 0) continue;
+    add(t.url, t.title, "tab", {
+      last: t.lastAccessed,
+      f,
+      tab: { tabId: t.id, windowId: t.windowId, title: t.title || t.url! },
+    });
+  }
   // Bookmarks/history for a URL that's open in a tab become "Switch to Tab".
   for (const t of tabs) {
     const c = t.url ? cands.get(t.url) : undefined;
@@ -186,8 +186,8 @@ export async function query(raw: string): Promise<Item[]> {
           const parts = c.title.toLowerCase().split(" ");
           const source = parts[parts.length - 1] ?? "";
           return (
-            words.every((w) => parts.some((p) => p.startsWith(w))) &&
-            words.some((w) => source.startsWith(w))
+            words.every((w) => parts.some((p) => nearPrefix(w, p))) &&
+            words.some((w) => nearPrefix(w, source))
           );
         })
       : [];

@@ -4,7 +4,7 @@
 
 import { browser } from "wxt/browser";
 import type { Item } from "../types";
-import { DAY } from "./ranking";
+import { DAY, nearPrefix, nearWord } from "./ranking";
 
 interface Use {
   n: number;
@@ -184,17 +184,30 @@ export function itemFrecency(item: Item, now = Date.now()): number {
   return u ? Math.log2(1 + u.n) * decay(u.last, now) : 0;
 }
 
+// Each typed word within its own typo limit of the same word of the earlier
+// query; the last one may be half typed.
+function nearQuery(words: string[], s: string): boolean {
+  const done = s.split(" ");
+  if (words.length > done.length) return false;
+  return words.every((w, i) =>
+    i === words.length - 1 ? nearPrefix(w, done[i]!) : nearWord(w, done[i]!),
+  );
+}
+
 /**
  * Learned picks for this query, per item key. Earlier queries this one is a
- * prefix of count in proportion to how much of them was typed.
+ * prefix of count in proportion to how much of them was typed; with a typo
+ * ("searh" for "search"), half as much.
  */
 export function queryPicks(raw: string, now = Date.now()): Map<string, number> {
   const q = normQuery(raw);
   const out = new Map<string, number>();
   if (q.length < 2) return out;
+  const words = q.split(" ");
   for (const [s, keys] of Object.entries(usage.picks)) {
-    if (!s.startsWith(q)) continue;
-    const weight = q.length / s.length;
+    const exact = s.startsWith(q);
+    if (!exact && !nearQuery(words, s)) continue;
+    const weight = (q.length / s.length) * (exact ? 1 : 0.5);
     for (const [key, u] of Object.entries(keys)) {
       const v = u.n * weight * decay(u.last, now);
       out.set(key, (out.get(key) || 0) + v);
