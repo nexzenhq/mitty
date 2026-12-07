@@ -11,6 +11,7 @@ import {
   SEARCH_SVG,
   VIEW_SVG,
 } from "./icons";
+import { matchRanges } from "../background/ranking";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
 
@@ -119,8 +120,27 @@ export function startPalette() {
     return wrap;
   }
 
+  // The title with the letters the query matched in bold.
+  function marked(text: string, words: string[]): (string | Node)[] {
+    if (!words.length) return [text];
+    const out: (string | Node)[] = [];
+    let at = 0;
+    for (const [a, b] of matchRanges(words, text)) {
+      if (a > at) out.push(text.slice(at, a));
+      out.push(el("mark", null, text.slice(a, b)));
+      at = b;
+    }
+    if (at < text.length) out.push(text.slice(at));
+    return out;
+  }
+
   function render() {
     list.replaceChildren();
+    const words = lastQuery
+      .replace(/^>/, "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
     items.forEach((item, i) => {
       const li = el("li", i === sel ? "on" : "");
       li.dataset.kind = item.kind;
@@ -151,7 +171,8 @@ export function startPalette() {
           el("span", "sub", item.suggest ? "  Suggestion" : "  Search"),
         );
       } else {
-        txt.append(item.title || item.url || "");
+        const title = item.title || item.url || "";
+        txt.append(...(item.kind === "url" ? [title] : marked(title, words)));
         const h = item.sub || hostname(item.url);
         if (h && item.kind !== "url") txt.append(el("span", "sub", ` · ${h}`));
       }

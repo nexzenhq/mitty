@@ -2,6 +2,7 @@
 
 import { browser } from "wxt/browser";
 import type { Context, Item } from "../types";
+import { looseMatches } from "./ranking";
 
 /**
  * Set by the "Chrome default New Tab" command so the new tab listener lets its
@@ -115,10 +116,9 @@ export async function findCommands(text: string, all = false): Promise<Item[]> {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const list = [...VIEWS, ...PAGES, ...ACTIONS, ...(await extensionCommands())];
   if (all && !words.length) return list;
-  return list.filter((c) => {
-    const hay = `${c.title} ${c.keywords} ${c.sub || ""}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
+  return list.filter((c) =>
+    looseMatches(words, `${c.title} ${c.keywords} ${c.sub || ""}`),
+  );
 }
 
 export async function runCommand(item: Item, ctx: Context): Promise<unknown> {

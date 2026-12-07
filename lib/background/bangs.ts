@@ -2,6 +2,7 @@
 
 import { browser } from "wxt/browser";
 import type { Item } from "../types";
+import { looseMatches } from "./ranking";
 
 /** [trigger, name, domain, url, rank] */
 type BangRow = [string, string, string, string, number];
@@ -221,8 +222,8 @@ const hintRow = (b: Bang): Item => ({
 
 /**
  * Rows for the "Search Bangs" view. Matches on trigger, site name or domain;
- * an exact trigger goes first, then trigger prefixes, then the rest, each by
- * popularity. No words: the most popular bangs.
+ * an exact trigger goes first, then trigger prefixes, then other exact
+ * matches, then typo matches, each by popularity. No words: the most popular.
  */
 export async function searchBangs(
   words: string[],
@@ -232,11 +233,16 @@ export async function searchBangs(
   const ws = words.map((w) => w.replace(/^!/, "")).filter(Boolean);
   if (!ws.length) return bangsByRank.slice(0, limit).map(hintRow);
   const first = ws.length === 1 ? ws[0] : "";
-  const tiers: Bang[][] = [[], [], []];
+  const tiers: Bang[][] = [[], [], [], []];
   for (const b of bangsByRank) {
     const hay = `${b.t} ${b.s} ${b.d}`.toLowerCase();
-    if (!ws.every((w) => hay.includes(w))) continue;
-    tiers[b.t === first ? 0 : first && b.t.startsWith(first) ? 1 : 2]!.push(b);
+    if (ws.every((w) => hay.includes(w))) {
+      tiers[b.t === first ? 0 : first && b.t.startsWith(first) ? 1 : 2]!.push(
+        b,
+      );
+    } else if (tiers[3]!.length < limit && looseMatches(ws, hay)) {
+      tiers[3]!.push(b);
+    }
   }
   return tiers.flat().slice(0, limit).map(hintRow);
 }

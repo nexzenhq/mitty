@@ -11,6 +11,8 @@ export interface BookmarkEntry {
   path: string;
   /** Last used, or added when never used. */
   last: number;
+  /** Last used; 0 when never used. */
+  used: number;
   f: TextFields;
 }
 
@@ -28,6 +30,7 @@ function flatten(
         title: n.title || n.url,
         path: path.join(" / "),
         last: n.dateLastUsed || n.dateAdded || 0,
+        used: n.dateLastUsed || 0,
         f: textFields(n.title, n.url),
       });
     } else if (n.children) {

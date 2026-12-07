@@ -4,7 +4,7 @@
 
 import { browser } from "wxt/browser";
 import type { Item } from "../types";
-import { DAY } from "./ranking";
+import { DAY, nearPrefix } from "./ranking";
 
 interface Use {
   n: number;
@@ -186,15 +186,17 @@ export function itemFrecency(item: Item, now = Date.now()): number {
 
 /**
  * Learned picks for this query, per item key. Earlier queries this one is a
- * prefix of count in proportion to how much of them was typed.
+ * prefix of count in proportion to how much of them was typed; with a typo
+ * ("searh" for "search"), half as much.
  */
 export function queryPicks(raw: string, now = Date.now()): Map<string, number> {
   const q = normQuery(raw);
   const out = new Map<string, number>();
   if (q.length < 2) return out;
   for (const [s, keys] of Object.entries(usage.picks)) {
-    if (!s.startsWith(q)) continue;
-    const weight = q.length / s.length;
+    const exact = s.startsWith(q);
+    if (!exact && !nearPrefix(q, s)) continue;
+    const weight = (q.length / s.length) * (exact ? 1 : 0.5);
     for (const [key, u] of Object.entries(keys)) {
       const v = u.n * weight * decay(u.last, now);
       out.set(key, (out.get(key) || 0) + v);
