@@ -4,6 +4,7 @@
 import { browser } from "wxt/browser";
 import type { Item, Kind, Message, Scope } from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
+import { calculate, type Calc } from "./calc";
 import {
   COMMAND_SVG,
   GOOGLE_SVG,
@@ -31,6 +32,7 @@ const KIND_LABEL: Record<Kind, string> = {
   bang: "Search",
   bangHint: "Complete",
   command: "",
+  calc: "",
 };
 
 const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
@@ -38,6 +40,7 @@ const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
   history: { label: "History", placeholder: "Search history..." },
   bangs: { label: "Bangs", placeholder: "Search bangs by trigger or site..." },
 };
+const PRETTY_OP: Record<string, string> = { "*": "×", "/": "÷", "-": "−" };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
 
 // Actions that open the row; these teach the ranking (see usage.ts).
@@ -82,6 +85,8 @@ export function startPalette() {
   let busy = false; // a query is in flight
   let again = false; // input changed while busy
   let lastQuery = "";
+  // The calculator card's contents while the query is math (items[0]).
+  let calc: Calc | null = null;
   // Set inside a "Search Bookmarks" / "Search History" view.
   let scope: Scope | null = null;
   let prevFocus: Element | null = null;
@@ -144,7 +149,20 @@ export function startPalette() {
     items.forEach((item, i) => {
       const li = el("li", i === sel ? "on" : "");
       li.dataset.kind = item.kind;
+      if (item.kind === "calc" && calc) calcCard(li, calc);
+      else row(li, item);
+      li.addEventListener("click", () => {
+        if (menu) return closeMenu();
+        sel = items.indexOf(item); // rows can be removed in place
 
+        runAction(item, actionsFor(item)[0]);
+      });
+      list.append(li);
+    });
+    renderFoot();
+    requestAnimationFrame(updateFade);
+
+    function row(li: HTMLLIElement, item: Item) {
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
       if (item.kind === "tab") ico.classList.add("open");
@@ -181,16 +199,28 @@ export function startPalette() {
       tag.append(el("span", "arrow", "→"));
 
       li.append(ico, txt, tag);
-      li.addEventListener("click", () => {
-        if (menu) return closeMenu();
-        sel = items.indexOf(item); // rows can be removed in place
+    }
+  }
 
-        runAction(item, actionsFor(item)[0]);
-      });
-      list.append(li);
-    });
-    renderFoot();
-    requestAnimationFrame(updateFade);
+  // Raycast-style answer card: expression -> answer, each with a caption.
+  function calcCard(li: HTMLLIElement, c: Calc) {
+    const expr = el("div", "expr");
+    for (const t of c.tokens) {
+      if ("num" in t) expr.append(t.text);
+      else expr.append(el("span", "op", PRETTY_OP[t.op] ?? t.op));
+    }
+    const side = (value: Node | string, caption: string) => {
+      const s = el("div", "side");
+      s.append(value, el("span", "cap", caption));
+      return s;
+    };
+    const card = el("div", "card");
+    card.append(
+      side(expr, "Expression"),
+      el("span", "to", "→"),
+      side(el("div", "answer", c.answer), c.words || c.answer),
+    );
+    li.append(el("div", "label", "Calculator"), card);
   }
 
   function renderFoot() {
@@ -274,7 +304,12 @@ export function startPalette() {
       }
     }
     if (id !== seq || !host) return;
-    const next = res || [];
+    // The calculator rides on top of the results (root list only).
+    const sum = scope ? null : calculate(q);
+    const next: Item[] = [
+      ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
+      ...(res || []),
+    ];
     // Same rows as shown (say, the refresh after an in-place removal):
     // keep the DOM (and the items its handlers hold) instead of
     // rebuilding up to 100 rows.
@@ -283,6 +318,7 @@ export function startPalette() {
       next.length === items.length &&
       next.every((r, i) => rowKey(r) === rowKey(items[i]));
     if (same) return;
+    calc = sum;
     items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
     if (q !== lastQuery) sel = 0;
@@ -585,8 +621,14 @@ export function startPalette() {
       return;
     }
 
-    // Esc, or Backspace on an empty input, leaves a view before closing.
-    if (
+    // Esc clears a sum first; the next Esc closes as usual.
+    if (e.key === "Escape" && items[0]?.kind === "calc") {
+      e.preventDefault();
+      input.value = "";
+      refresh();
+    } else if (
+      // Esc, or Backspace on an empty input, leaves a view before closing.
+
       scope &&
       (e.key === "Escape" || (e.key === "Backspace" && !input.value))
     ) {
@@ -694,6 +736,7 @@ export function startPalette() {
     scope = null;
     // The next open builds a fresh list, so nothing is "already shown".
     items = [];
+    calc = null;
     lastQuery = "";
     sel = 0;
     if (IS_WINDOW) {
