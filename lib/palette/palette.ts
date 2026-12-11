@@ -701,7 +701,16 @@ export function startPalette() {
       send({ type: "close" });
       return;
     }
-    (prevFocus as HTMLElement | null)?.focus?.();
+    // Hand focus back only to a field the user was typing in; refocusing
+    // anything else (e.g. a tabindex=-1 section) scrolls and rings it.
+    if (
+      prevFocus instanceof HTMLElement &&
+      prevFocus.isConnected &&
+      (prevFocus.isContentEditable ||
+        prevFocus.matches("input, textarea, select"))
+    ) {
+      prevFocus.focus({ preventScroll: true });
+    }
   }
 
   // Switching away from the tab dismisses the panel, like losing focus.
