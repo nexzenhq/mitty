@@ -458,8 +458,8 @@ li[data-kind="calc"] {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 14px;
-    padding: 26px 16px 18px;
+    gap: 24px;
+    padding: 28px 16px 20px;
   }
 
   .expr,
@@ -477,15 +477,29 @@ li[data-kind="calc"] {
     margin: 0 0.18em;
     color: var(--muted);
     font-weight: 500;
+
+    &.paren {
+      margin: 0;
+    }
   }
 
+  /* One divider line, broken where the arrow sits (Raycast). */
   .to {
-    display: grid;
-    place-items: center;
-    padding: 0 4px;
-    border-inline: 1px solid var(--line);
-    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    color: var(--fg);
     font-size: 18px;
+    line-height: 1;
+
+    &::before,
+    &::after {
+      content: "";
+      flex: 1;
+      width: 1px;
+      background: var(--line);
+    }
   }
 
   .cap {

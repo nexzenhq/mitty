@@ -11,6 +11,29 @@ export interface Calc {
   answer: string;
   /** The answer in words, e.g. "Sixty Point One One Seven...". */
   words: string;
+  /** Caption under the expression: "Sum" for only +, and so on. */
+  label: string;
+}
+
+const NAMES: Record<string, string> = {
+  "+": "Sum",
+  "-": "Difference",
+  "*": "Product",
+  "/": "Quotient",
+  "^": "Power",
+};
+
+// Names the one operation an expression uses; "-" after nothing, another
+// operator or "(" is a sign, not a subtraction.
+function labelFor(tokens: Token[]): string {
+  const ops = new Set<string>();
+  tokens.forEach((t, i) => {
+    const prev = tokens[i - 1];
+    const sign = !prev || ("op" in prev && prev.op !== ")");
+    if ("op" in t && NAMES[t.op] && !(t.op === "-" && sign)) ops.add(t.op);
+  });
+  const [only] = ops;
+  return ops.size === 1 && only ? NAMES[only]! : "Expression";
 }
 
 const OPS: Record<string, string> = {
@@ -103,7 +126,7 @@ export function calculate(q: string): Calc | null {
   if (v === null || !Number.isFinite(v)) return null;
   // 12 significant digits hides float noise: 0.1 + 0.2 shows 0.3.
   const answer = String(Number(v.toPrecision(12)));
-  return { tokens, answer, words: toWords(answer) };
+  return { tokens, answer, words: toWords(answer), label: labelFor(tokens) };
 }
 
 const ONES =
@@ -120,8 +143,8 @@ function under1000(n: number): string[] {
   if (n >= 100) out.push(ONES[Math.floor(n / 100)]!, "Hundred");
   n %= 100;
   if (n >= 20) {
-    out.push(TENS[Math.floor(n / 10)]!);
-    if (n % 10) out.push(ONES[n % 10]!);
+    const tens = TENS[Math.floor(n / 10)]!;
+    out.push(n % 10 ? `${tens}-${ONES[n % 10]}` : tens);
   } else if (n || !out.length) out.push(ONES[n]!);
   return out;
 }

@@ -207,7 +207,12 @@ export function startPalette() {
     const expr = el("div", "expr");
     for (const t of c.tokens) {
       if ("num" in t) expr.append(t.text);
-      else expr.append(el("span", "op", PRETTY_OP[t.op] ?? t.op));
+      else {
+        const paren = t.op === "(" || t.op === ")";
+        expr.append(
+          el("span", paren ? "op paren" : "op", PRETTY_OP[t.op] ?? t.op),
+        );
+      }
     }
     const side = (value: Node | string, caption: string) => {
       const s = el("div", "side");
@@ -216,7 +221,7 @@ export function startPalette() {
     };
     const card = el("div", "card");
     card.append(
-      side(expr, "Expression"),
+      side(expr, c.label),
       el("span", "to", "→"),
       side(el("div", "answer", c.answer), c.words || c.answer),
     );
