@@ -622,7 +622,8 @@ export function startPalette() {
     }
 
     // Esc clears a sum first; the next Esc closes as usual.
-    if (e.key === "Escape" && items[0]?.kind === "calc") {
+    // Checks the input too: the card lingers until the cleared query returns.
+    if (e.key === "Escape" && input.value && items[0]?.kind === "calc") {
       e.preventDefault();
       input.value = "";
       refresh();
