@@ -9,7 +9,9 @@ export type Kind =
   | "search"
   | "bang"
   | "bangHint"
-  | "command";
+  | "command"
+  /** The inline calculator's answer; only the palette makes these. */
+  | "calc";
 
 export interface Item {
   kind: Kind;

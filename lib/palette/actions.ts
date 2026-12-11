@@ -18,6 +18,17 @@ export interface PaletteAction {
 
 export function actionsFor(item: Item | undefined): PaletteAction[] {
   if (!item) return [];
+  if (item.kind === "calc") {
+    return [
+      {
+        id: "copy",
+        title: "Copy Answer",
+        glyph: "⎘",
+        keys: "enter",
+        text: item.title,
+      },
+    ];
+  }
   if (item.kind === "bangHint") {
     return [
       { id: "complete", title: "Complete Bang", glyph: "⇥", keys: "enter" },
