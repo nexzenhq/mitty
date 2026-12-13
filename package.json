@@ -13,6 +13,8 @@
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "flag-icons": "^7.8.0",
     "prettier": "^3.10.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",

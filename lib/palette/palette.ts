@@ -2,9 +2,17 @@
 // the fallback window (entrypoints/panel).
 
 import { browser } from "wxt/browser";
-import type { Item, Kind, Message, Scope } from "../types";
+import type { CurrencyRate, Item, Kind, Message, Scope } from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
+import {
+  convertCurrency,
+  currencyFlag,
+  currencyName,
+  parseCurrency,
+  rateDate,
+  type CurrencyQuery,
+} from "./currency";
 import {
   COMMAND_SVG,
   GOOGLE_SVG,
@@ -43,6 +51,12 @@ const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
 const PRETTY_OP: Record<string, string> = { "*": "×", "/": "÷", "-": "−" };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
 
+interface Conversion {
+  currency: CurrencyQuery;
+  answer: string;
+  result?: Awaited<ReturnType<typeof convertCurrency>>;
+}
+
 // Actions that open the row; these teach the ranking (see usage.ts).
 const OPENS = new Set<string>([
   "open",
@@ -57,6 +71,9 @@ function send(msg: {
   scope?: Scope;
 }): Promise<Item[] | undefined>;
 function send(msg: { type: "suggest"; q: string }): Promise<string[]>;
+function send(
+  msg: Extract<Message, { type: "currencyRate" }>,
+): Promise<CurrencyRate | null>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
   return browser.runtime.sendMessage(msg);
@@ -85,8 +102,9 @@ export function startPalette() {
   let busy = false; // a query is in flight
   let again = false; // input changed while busy
   let lastQuery = "";
-  // The calculator card's contents while the query is math (items[0]).
-  let calc: Calc | null = null;
+  // The calculator card's contents (items[0]).
+  let calc: Calc | Conversion | null = null;
+  let pendingTarget: { to: string; timer: number } | undefined;
   // Set inside a "Search Bookmarks" / "Search History" view.
   let scope: Scope | null = null;
   let prevFocus: Element | null = null;
@@ -202,29 +220,63 @@ export function startPalette() {
     }
   }
 
+  function currencyCaption(code: string) {
+    const caption = el("span", "cap", currencyName(code));
+    const flag = currencyFlag(code);
+    if (flag) {
+      const img = el("img", "flag");
+      img.alt = "";
+      img.onerror = () => img.remove();
+      img.src = browser.runtime.getURL("/") + `flags/${flag}.svg`;
+      caption.prepend(img);
+    }
+    return caption;
+  }
+
   // Raycast-style answer card: expression -> answer, each with a caption.
-  function calcCard(li: HTMLLIElement, c: Calc) {
+  function calcCard(li: HTMLLIElement, c: Calc | Conversion) {
     const expr = el("div", "expr");
-    for (const t of c.tokens) {
-      if ("num" in t) expr.append(t.text);
-      else {
-        const paren = t.op === "(" || t.op === ")";
-        expr.append(
-          el("span", paren ? "op paren" : "op", PRETTY_OP[t.op] ?? t.op),
-        );
+    const arrow = el("span", "to", "→");
+    const answer = el("div", "answer", c.answer);
+    let left: HTMLSpanElement;
+    let right: HTMLSpanElement;
+    if ("currency" in c) {
+      const { from, to, text, join, target, math } = c.currency;
+      expr.append(text);
+      if (join && target) expr.append(el("span", "op", join), target);
+      left = math ? el("span", "cap", "Expression") : currencyCaption(from);
+      const dest = c.result?.to ?? to ?? (math ? from : undefined);
+      right = dest ? currencyCaption(dest) : el("span", "cap", "Currency");
+      if (c.result?.date) {
+        const date = el("span", "rate-date", rateDate(c.result.date));
+        date.title = `Frankfurter · ${c.result.date}`;
+        arrow.append(date);
+      }
+      if (!c.answer) {
+        answer.classList.add("status");
+        answer.textContent =
+          c.result === undefined ? "Loading rates…" : "Rate unavailable";
+      }
+    } else {
+      left = el("span", "cap", c.label);
+      right = el("span", "cap", c.words || c.answer);
+      for (const t of c.tokens) {
+        if ("num" in t) expr.append(t.text);
+        else {
+          const paren = t.op === "(" || t.op === ")";
+          expr.append(
+            el("span", paren ? "op paren" : "op", PRETTY_OP[t.op] ?? t.op),
+          );
+        }
       }
     }
-    const side = (value: Node | string, caption: string) => {
+    const side = (value: Node, caption: Node) => {
       const s = el("div", "side");
-      s.append(value, el("span", "cap", caption));
+      s.append(value, caption);
       return s;
     };
-    const card = el("div", "card");
-    card.append(
-      side(expr, c.label),
-      el("span", "to", "→"),
-      side(el("div", "answer", c.answer), c.words || c.answer),
-    );
+    const card = el("div", "currency" in c ? "card conversion" : "card");
+    card.append(side(expr, left), arrow, side(answer, right));
     li.append(el("div", "label", "Calculator"), card);
   }
 
@@ -287,6 +339,7 @@ export function startPalette() {
   // One query in flight at a time: keystrokes during it collapse into a
   // single follow-up instead of queueing a search each.
   async function refresh() {
+    finishTarget(false);
     if (busy) {
       again = true;
       return;
@@ -295,9 +348,14 @@ export function startPalette() {
     const id = ++seq;
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
-    const suggestions = scope
-      ? Promise.resolve([])
-      : send({ type: "suggest", q });
+    const currency = scope ? null : parseCurrency(q);
+    const conversionRequest = currency
+      ? convertCurrency(currency, (from, to) =>
+          send({ type: "currencyRate", from, to }),
+        ).catch(() => null)
+      : null;
+    const suggestions =
+      scope || currency ? Promise.resolve([]) : send({ type: "suggest", q });
     let res: Item[] | undefined;
     try {
       res = await send({ type: "query", q, ...(scope && { scope }) });
@@ -310,7 +368,10 @@ export function startPalette() {
     }
     if (id !== seq || !host) return;
     // The calculator rides on top of the results (root list only).
-    const sum = scope ? null : calculate(q);
+    const conversion: Conversion | null = currency
+      ? { currency, answer: "" }
+      : null;
+    const sum = conversion ?? (scope ? null : calculate(q));
     const next: Item[] = [
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),
@@ -322,7 +383,7 @@ export function startPalette() {
       q === lastQuery &&
       next.length === items.length &&
       next.every((r, i) => rowKey(r) === rowKey(items[i]));
-    if (same) return;
+    if (same && !conversion) return;
     calc = sum;
     items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
@@ -331,9 +392,43 @@ export function startPalette() {
     render();
     if (IS_WINDOW) fitWindow();
 
+    if (conversion && conversionRequest) {
+      const { from, to, math } = conversion.currency;
+      const result = await conversionRequest;
+      if (id !== seq || !host || calc !== conversion) return;
+      conversion.result = result;
+      conversion.answer = result?.answer ?? "";
+      items[0]!.title = conversion.answer;
+      const li = list.querySelector<HTMLLIElement>('li[data-kind="calc"]')!;
+      li.replaceChildren();
+      calcCard(li, conversion);
+      renderFoot();
+      if (IS_WINDOW) fitWindow();
+      // Only deliberate targets teach the default. A brief pause counts even
+      // when the user reads the answer without copying it.
+      if (
+        to &&
+        (to !== from || (math && math.currencies.size > 1)) &&
+        conversion.answer
+      ) {
+        pendingTarget = {
+          to,
+          timer: window.setTimeout(() => finishTarget(true), 500),
+        };
+      }
+      return;
+    }
+
     const extra = await suggestions.catch(() => []);
     if (id !== seq || !host || !extra?.length) return;
     mergeSuggestions(extra);
+  }
+
+  function finishTarget(learn: boolean) {
+    if (!pendingTarget) return;
+    window.clearTimeout(pendingTarget.timer);
+    if (learn) send({ type: "currencyUsed", to: pendingTarget.to });
+    pendingTarget = undefined;
   }
 
   const rowKey = (item: Item | undefined) =>
@@ -503,6 +598,7 @@ export function startPalette() {
       return;
     }
     if (action.id === "copy") {
+      if (item.kind === "calc") finishTarget(true);
       await copy(action.text || "");
       close();
       return;
@@ -736,6 +832,7 @@ export function startPalette() {
 
   function close({ silent = false } = {}) {
     if (!host) return;
+    finishTarget(false);
     host.remove();
     host = null;
     menu = null;

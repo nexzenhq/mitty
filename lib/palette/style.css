@@ -500,6 +500,35 @@ li[data-kind="calc"] {
       width: 1px;
       background: var(--line);
     }
+
+    &:has(.rate-date) {
+      gap: 6px;
+    }
+  }
+
+  .rate-date {
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .answer.status {
+    font-size: 16px;
+    color: var(--muted);
+  }
+
+  .card:has(.status) {
+    cursor: default;
+  }
+
+  .card.conversion {
+    .expr,
+    .answer:not(.status) {
+      font-size: clamp(18px, 3.5vw, 26px);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
   }
 
   .cap {
@@ -512,5 +541,15 @@ li[data-kind="calc"] {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .flag {
+    width: 16px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    border-radius: 2px;
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
   }
 }

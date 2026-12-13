@@ -2,7 +2,9 @@
 // above the results. A tiny recursive-descent parser, since pages' CSP
 // often blocks eval.
 
-export type Token = { num: number; text: string } | { op: string };
+export type Token =
+  | { num: number; text: string; currency?: string }
+  | { op: string; currency?: string };
 
 export interface Calc {
   /** The expression, tokenized, for display. */
@@ -36,7 +38,7 @@ function labelFor(tokens: Token[]): string {
   return ops.size === 1 && only ? NAMES[only]! : "Expression";
 }
 
-const OPS: Record<string, string> = {
+export const OPS: Record<string, string> = {
   "+": "+",
   "-": "-",
   "−": "-",
@@ -68,50 +70,75 @@ function tokenize(q: string): Token[] | null {
 // unary := "-" unary | power
 // power := atom ("^" unary)?        right-associative, binds tighter than -
 // atom := number | "(" expr ")"
-function evaluate(tokens: Token[]): number | null {
+export function evaluate(
+  tokens: Token[],
+  rates?: Map<string, number>,
+): number | null {
   let i = 0;
+  // A single trailing unit can label the entire expression ("100 / 2 USD").
+  // With multiple units, only scalars can multiply or divide an amount.
+  const units = tokens.filter((t) => t.currency).length;
+  type Value = { n: number; money: boolean };
   const peek = () => {
     const t = tokens[i];
     return t && "op" in t ? t.op : undefined;
   };
-  const expr = (): number => {
+  const expr = (): Value => {
     let v = term();
     for (let op = peek(); op === "+" || op === "-"; op = peek()) {
       i++;
-      v = op === "+" ? v + term() : v - term();
+      const r = term();
+      const n = op === "+" ? v.n + r.n : v.n - r.n;
+      // Cancelling decimal amounts can leave a fraction of a cent from
+      // floating-point noise (e.g. $0.10 + $0.20 - $0.30).
+      const noise = units
+        ? Math.min(1e-10, Number.EPSILON * (Math.abs(v.n) + Math.abs(r.n)))
+        : 0;
+      v = { n: Math.abs(n) <= noise ? 0 : n, money: v.money || r.money };
     }
     return v;
   };
-  const term = (): number => {
+  const term = (): Value => {
     let v = unary();
     for (let op = peek(); op === "*" || op === "/"; op = peek()) {
       i++;
-      v = op === "*" ? v * unary() : v / unary();
+      const r = unary();
+      if (r.money && (v.money || op === "/")) throw 0;
+      v = { n: op === "*" ? v.n * r.n : v.n / r.n, money: v.money || r.money };
     }
     return v;
   };
-  const unary = (): number => {
+  const unary = (): Value => {
     if (peek() === "-") {
       i++;
-      return -unary();
+      const v = unary();
+      return { n: -v.n, money: v.money };
     }
     const base = atom();
     if (peek() !== "^") return base;
     i++;
-    return base ** unary();
+    const exponent = unary();
+    if (base.money || exponent.money) throw 0;
+    return { n: base.n ** exponent.n, money: false };
   };
-  const atom = (): number => {
+  const withUnit = (v: Value, currency?: string): Value => {
+    if (!currency) return v;
+    const rate = rates ? rates.get(currency) : 1;
+    if (!rate || v.money) throw 0;
+    return { n: v.n / rate, money: units > 1 };
+  };
+  const atom = (): Value => {
     const t = tokens[i++];
-    if (t && "num" in t) return t.num;
+    if (t && "num" in t)
+      return withUnit({ n: t.num, money: false }, t.currency);
     if (t?.op !== "(") throw 0;
     const v = expr();
     if (peek() !== ")") throw 0;
-    i++;
-    return v;
+    return withUnit(v, tokens[i++]?.currency);
   };
   try {
     const v = expr();
-    return i === tokens.length ? v : null;
+    return i === tokens.length && Number.isFinite(v.n) ? v.n : null;
   } catch {
     return null;
   }
@@ -123,7 +150,7 @@ export function calculate(q: string): Calc | null {
   // Needs an operator between two numbers: "42" or "-5" alone isn't a sum.
   if (!tokens || tokens.filter((t) => "num" in t).length < 2) return null;
   const v = evaluate(tokens);
-  if (v === null || !Number.isFinite(v)) return null;
+  if (v === null) return null;
   // 12 significant digits hides float noise: 0.1 + 0.2 shows 0.3.
   const answer = String(Number(v.toPrecision(12)));
   return { tokens, answer, words: toWords(answer), label: labelFor(tokens) };

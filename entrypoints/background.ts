@@ -3,6 +3,7 @@ import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
 import { newTabGate } from "@/lib/background/commands";
+import { currencyRate, recordCurrency } from "@/lib/background/currency";
 import { registerHistory } from "@/lib/background/history";
 import {
   closePopup,
@@ -75,6 +76,15 @@ export default defineBackground(() => {
           return true;
         case "suggest":
           suggest(msg.q).then(reply);
+          return true;
+        case "currencyRate":
+          currencyRate(msg.from, msg.to).then(reply, () => reply(null));
+          return true;
+        case "currencyUsed":
+          recordCurrency(msg.to).then(
+            () => reply(true),
+            () => reply(false),
+          );
           return true;
         case "act":
           act(msg.item, msg.action, ctx)

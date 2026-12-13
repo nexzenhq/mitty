@@ -1,7 +1,26 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "wxt";
+import { currencyFlag } from "./lib/palette/currency";
 
 // Icons come from public/icon-<size>.png and the version from package.json.
 export default defineConfig({
+  hooks: {
+    "build:publicAssets"(_, files) {
+      const license = fileURLToPath(import.meta.resolve("flag-icons/LICENSE"));
+      files.push({ absoluteSrc: license, relativeDest: "flags/LICENSE.txt" });
+      const flags = new Set(
+        Intl.supportedValuesOf("currency").map(currencyFlag),
+      );
+      for (const flag of flags) {
+        if (!flag) continue;
+        files.push({
+          absoluteSrc: join(dirname(license), "flags/4x3", `${flag}.svg`),
+          relativeDest: `flags/${flag}.svg`,
+        });
+      }
+    },
+  },
   manifest: {
     name: "Mitty Search - Command Palette for Chrome",
     short_name: "Mitty Search",
@@ -32,7 +51,7 @@ export default defineConfig({
     },
     web_accessible_resources: [
       {
-        resources: ["_favicon/*"],
+        resources: ["_favicon/*", "flags/*.svg"],
         matches: ["<all_urls>"],
       },
     ],

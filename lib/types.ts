@@ -55,10 +55,19 @@ export type ActionId =
 /** A sub-view that searches one source only, opened by a "mode:" command. */
 export type Scope = "bookmarks" | "history" | "bangs";
 
+export interface CurrencyRate {
+  to: string;
+  rate: number;
+  /** Publication day (YYYY-MM-DD) of the older leg of the conversion. */
+  date: string;
+}
+
 /** Messages the palette sends to the background worker. */
 export type Message =
   | { type: "query"; q: string; scope?: Scope }
   | { type: "suggest"; q: string }
+  | { type: "currencyRate"; from: string; to?: string }
+  | { type: "currencyUsed"; to: string }
   | { type: "act"; item: Item; action: ActionId }
   /** A result was opened from the root list after typing `q`. */
   | { type: "used"; item: Item; q: string }
