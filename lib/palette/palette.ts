@@ -2,7 +2,7 @@
 // the fallback window (entrypoints/panel).
 
 import { browser } from "wxt/browser";
-import type { CurrencyRate, Item, Kind, Message, Scope } from "../types";
+import type { CurrencyRate, Draft, Item, Kind, Message, Scope } from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
 import {
@@ -74,6 +74,7 @@ function send(msg: { type: "suggest"; q: string }): Promise<string[]>;
 function send(
   msg: Extract<Message, { type: "currencyRate" }>,
 ): Promise<CurrencyRate | null>;
+function send(msg: { type: "draft" }): Promise<Draft | null>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
   return browser.runtime.sendMessage(msg);
@@ -378,12 +379,13 @@ export function startPalette() {
     ];
     // Same rows as shown (say, the refresh after an in-place removal):
     // keep the DOM (and the items its handlers hold) instead of
-    // rebuilding up to 100 rows.
+    // rebuilding up to 100 rows. Repaint the selection, which a restored
+    // draft may have moved.
     const same =
       q === lastQuery &&
       next.length === items.length &&
       next.every((r, i) => rowKey(r) === rowKey(items[i]));
-    if (same && !conversion) return;
+    if (same && !conversion) return paintSel();
     calc = sum;
     items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
@@ -625,13 +627,13 @@ export function startPalette() {
     if (IS_WINDOW) send({ type: "close" });
   }
 
-  // Enter or leave a one-source view; the input starts empty either way.
-  function setScope(next: Scope | null) {
+  // Enter or leave a one-source view, starting from `q` (empty by default).
+  function setScope(next: Scope | null, q = "") {
     scope = next;
     chip.hidden = !next;
     chip.textContent = next ? SCOPES[next].label : "";
     input.placeholder = next ? SCOPES[next].placeholder : ROOT_PLACEHOLDER;
-    input.value = "";
+    input.value = q;
     sel = 0;
     input.focus();
     refresh();
@@ -670,6 +672,14 @@ export function startPalette() {
     if (e.metaKey && !e.shiftKey && !e.altKey && e.key === "Enter") {
       e.preventDefault();
       searchTyped();
+      return;
+    }
+
+    // Cmd+Esc: back to an empty root search, like Raycast's "pop to root".
+    if (e.metaKey && !e.shiftKey && !e.altKey && e.key === "Escape") {
+      e.preventDefault();
+      closeMenu();
+      setScope(null);
       return;
     }
 
@@ -828,11 +838,33 @@ export function startPalette() {
     document.documentElement.append(host);
     requestAnimationFrame(() => input.focus());
     refresh();
+    restoreDraft(host);
+  }
+
+  // Reopen as it was left after a recent close, like Raycast: same query,
+  // text selection, view and selected row. Cmd+Esc starts fresh.
+  async function restoreDraft(opened: HTMLElement) {
+    const draft = await send({ type: "draft" }).catch(() => null);
+    // Anything typed before the reply wins.
+    if (!draft?.q && !draft?.scope) return;
+    if (host !== opened || input.value || scope) return;
+    setScope(draft.scope, draft.q);
+    // Set after setScope() resets them, before its refresh() renders:
+    // refresh() keeps the selection when the query matches lastQuery.
+    lastQuery = draft.q;
+    sel = draft.sel;
+    input.setSelectionRange(...draft.range);
   }
 
   function close({ silent = false } = {}) {
     if (!host) return;
     finishTarget(false);
+    const { value: q, selectionStart, selectionEnd } = input;
+    const range: Draft["range"] = [
+      selectionStart ?? q.length,
+      selectionEnd ?? q.length,
+    ];
+    send({ type: "saveDraft", draft: { q, scope, sel, range } });
     host.remove();
     host = null;
     menu = null;
@@ -858,6 +890,9 @@ export function startPalette() {
       prevFocus.focus({ preventScroll: true });
     }
   }
+
+  // Leaving the page (closed tab, closed fallback window) still saves the draft.
+  window.addEventListener("pagehide", () => close({ silent: true }));
 
   // Switching away from the tab dismisses the panel, like losing focus.
   if (!IS_WINDOW) {

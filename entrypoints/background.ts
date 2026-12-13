@@ -4,6 +4,7 @@ import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
 import { newTabGate } from "@/lib/background/commands";
 import { currencyRate, recordCurrency } from "@/lib/background/currency";
+import { loadDraft, saveDraft } from "@/lib/background/draft";
 import { registerHistory } from "@/lib/background/history";
 import {
   closePopup,
@@ -85,6 +86,12 @@ export default defineBackground(() => {
             () => reply(true),
             () => reply(false),
           );
+          return true;
+        case "saveDraft":
+          saveDraft(msg.draft).catch(() => {});
+          return;
+        case "draft":
+          loadDraft().then(reply, () => reply(null));
           return true;
         case "act":
           act(msg.item, msg.action, ctx)

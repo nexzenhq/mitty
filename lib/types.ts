@@ -55,6 +55,16 @@ export type ActionId =
 /** A sub-view that searches one source only, opened by a "mode:" command. */
 export type Scope = "bookmarks" | "history" | "bangs";
 
+/** What the palette showed when it closed; see background/draft.ts. */
+export interface Draft {
+  q: string;
+  scope: Scope | null;
+  /** Index of the selected row. */
+  sel: number;
+  /** The input's text selection; equal ends are a plain cursor. */
+  range: [start: number, end: number];
+}
+
 export interface CurrencyRate {
   to: string;
   rate: number;
@@ -68,6 +78,8 @@ export type Message =
   | { type: "suggest"; q: string }
   | { type: "currencyRate"; from: string; to?: string }
   | { type: "currencyUsed"; to: string }
+  | { type: "saveDraft"; draft: Draft }
+  | { type: "draft" }
   | { type: "act"; item: Item; action: ActionId }
   /** A result was opened from the root list after typing `q`. */
   | { type: "used"; item: Item; q: string }

@@ -18,6 +18,10 @@ An explicit target counts once when you view the result for half a second or cop
 
 Mitty checks [Frankfurter](https://frankfurter.dev/) for reference rates on demand, at most once an hour after a successful update. It fetches a full table, calculates locally and shows the rate date. The last table stays available offline.
 
+## Picking up where you left off
+
+Close Mitty and reopen it within 90 seconds, in any tab, and your last query comes back, along with its calculation or Bookmarks/History/Bangs view. Like Raycast, it reopens as you left it: same text selection (or cursor position) and the same row selected. Cmd+Esc clears it back to an empty search.
+
 ## Development
 
 Built with [WXT](https://wxt.dev) and TypeScript. Requires Node 22+ and Bun.
