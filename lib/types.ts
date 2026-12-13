@@ -10,6 +10,8 @@ export type Kind =
   | "bang"
   | "bangHint"
   | "command"
+  /** A Google search operator to insert; see background/operators.ts. */
+  | "operator"
   /** The inline calculator's answer; only the palette makes these. */
   | "calc";
 
@@ -31,8 +33,14 @@ export interface Item {
   keywords?: string;
   tabId?: number;
   windowId?: number;
-  /** Text a bang hint completes to. */
+  /** Text a bang hint completes to, or an operator row inserts. */
   complete?: string;
+  /** Operator rows: the typed token `complete` replaces ("" appends). */
+  replaces?: string;
+  /** Operator rows: cursor offset inside `complete`; its end by default. */
+  caret?: number;
+  /** Operator rows: colour group, shared with the input's highlighting. */
+  tone?: Tone;
   /** A Google suggestion rather than the typed query. */
   suggest?: boolean;
 }
@@ -52,8 +60,11 @@ export type ActionId =
   | "bookmark"
   | "ext-details";
 
+/** Colour groups for Google search operators; see background/operators.ts. */
+export type Tone = "site" | "text" | "file" | "time" | "logic" | "exclude";
+
 /** A sub-view that searches one source only, opened by a "mode:" command. */
-export type Scope = "bookmarks" | "history" | "bangs";
+export type Scope = "bookmarks" | "history" | "bangs" | "google";
 
 /** What the palette showed when it closed; see background/draft.ts. */
 export interface Draft {

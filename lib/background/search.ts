@@ -6,6 +6,7 @@ import { bangRows, searchBangs } from "./bangs";
 import { searchBookmarks } from "./bookmarks";
 import { findCommands } from "./commands";
 import { loadHistory, recentHistory, searchHistory } from "./history";
+import { builderRows, operatorHints } from "./operators";
 import {
   DAY,
   frecency,
@@ -179,12 +180,21 @@ export async function query(raw: string): Promise<Item[]> {
   // single word that is the start of a site's hostname ("git" -> github).
   // "hist" or "search book": the matching view is the top result, like
   // Raycast. "search" alone isn't enough; it must name the source.
+  // "search help" or "google operators" opens the Google Search Builder.
+  const help =
+    /^(search|google)$/.test(words[0] ?? "") &&
+    words.length === 2 &&
+    (words[1] ?? "").length >= 2 &&
+    ["help", "operators"].some((w) => w.startsWith(words[1] ?? ""));
   const views =
     q.length >= 3
       ? commands.filter((c) => {
           if (!c.id?.startsWith("mode:")) return false;
+          if (help && c.id === "mode:google") return true;
+          // The source is the last word, or the first in "History Search".
           const parts = c.title.toLowerCase().split(" ");
-          const source = parts[parts.length - 1] ?? "";
+          const last = parts[parts.length - 1] ?? "";
+          const source = last === "search" ? (parts[0] ?? "") : last;
           return (
             words.every((w) => parts.some((p) => nearPrefix(w, p))) &&
             words.some((w) => nearPrefix(w, source))
@@ -215,7 +225,7 @@ export async function query(raw: string): Promise<Item[]> {
     rows.push(first);
     ranked.shift();
   }
-  rows.push({ kind: "search", title: q });
+  rows.push({ kind: "search", title: q }, ...operatorHints(raw, hostsOf(tabs)));
   const same = (a: string | undefined, b: string) => {
     try {
       return new URL(a ?? "").href === new URL(b).href;
@@ -260,10 +270,16 @@ function byUse(items: Item[]): Item[] {
     .map(({ item }) => item);
 }
 
-/** Results inside the "Search Bookmarks", "Search History" or "Search Bangs" view. */
+/**
+ * Results inside the "Search Bookmarks", "History Search", "Search Bangs" or
+ * "Google Search Builder" view.
+ */
 export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
   const q = (raw || "").trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (scope === "google") {
+    return builderRows(raw, hostsOf(await browser.tabs.query({})));
+  }
   if (scope === "bangs") {
     return withIcons(await searchBangs(words, SCOPED_RESULTS));
   }
@@ -295,6 +311,13 @@ export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
         sub: [hostOf(h.url), ago(h.last, now)].filter(Boolean).join(" · "),
       })),
   );
+}
+
+/** Web hosts of open tabs, most recently used first, for "site:" hints. */
+function hostsOf(tabs: Browser.tabs.Tab[]): string[] {
+  const web = tabs.filter((t) => /^https?:/.test(t.url ?? ""));
+  web.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  return [...new Set(web.map((t) => hostOf(t.url)))].filter(Boolean);
 }
 
 function ago(t: number, now: number): string {

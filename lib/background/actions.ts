@@ -4,7 +4,17 @@ import { browser } from "wxt/browser";
 import type { ActionId, Context, Item } from "../types";
 import { runCommand } from "./commands";
 import { removeHistory } from "./history";
+import { googleUrl, hasFilters } from "./operators";
 import { closePopup } from "./popup";
+
+/**
+ * Where a row opens. Searches with @time / @verbatim filters, and the Google
+ * Search Builder's row, go to Google; other searches use the default engine.
+ */
+function urlOf(item: Item): string | undefined {
+  if (item.kind !== "search" || item.url) return item.url;
+  return hasFilters(item.title) ? googleUrl(item.title) : undefined;
+}
 
 async function open(item: Item, inPlace: boolean, ctx: Context) {
   const fromPopup = !ctx.tabId;
@@ -34,7 +44,8 @@ async function open(item: Item, inPlace: boolean, ctx: Context) {
         )[0];
   }
 
-  if (item.kind === "search") {
+  const url = urlOf(item);
+  if (item.kind === "search" && !url) {
     if (!target) {
       target = await browser.tabs.create({
         windowId: ctx.windowId ?? undefined,
@@ -45,11 +56,10 @@ async function open(item: Item, inPlace: boolean, ctx: Context) {
     return;
   }
 
-  if (target?.id != null)
-    await browser.tabs.update(target.id, { url: item.url });
+  if (target?.id != null) await browser.tabs.update(target.id, { url });
   else
     await browser.tabs.create({
-      url: item.url,
+      url,
       windowId: ctx.windowId ?? undefined,
     });
 }
@@ -66,8 +76,8 @@ export async function act(
       return open(item, true, ctx);
     case "open-window": {
       if (!ctx.tabId) await closePopup();
-      if (item.kind !== "search")
-        return browser.windows.create({ url: item.url });
+      const url = urlOf(item);
+      if (item.kind !== "search" || url) return browser.windows.create({ url });
       const win = await browser.windows.create({});
       return browser.search.query({
         text: item.title,

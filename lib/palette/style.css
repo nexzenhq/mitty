@@ -101,6 +101,14 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  svg {
+    width: 13px;
+    height: 13px;
+  }
 
   &[hidden] {
     display: none;
@@ -109,6 +117,68 @@
   &:hover {
     background: light-dark(rgba(255, 157, 82, 0.3), rgba(255, 157, 82, 0.28));
   }
+}
+
+/* The input plus the coloured copy of its text behind it (Google view). */
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+
+  .hl {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    overflow: hidden;
+    white-space: pre;
+    font-size: 21px;
+    color: var(--fg);
+    pointer-events: none;
+  }
+
+  &.hl-on {
+    .hl {
+      display: flex;
+    }
+
+    input {
+      color: transparent;
+
+      &::selection {
+        color: transparent;
+      }
+    }
+  }
+}
+
+/* Operator colour groups: list rows and the Google view's input. */
+[data-tone="site"] {
+  --tone: light-dark(#2563eb, #7cb4ff);
+}
+[data-tone="text"] {
+  --tone: light-dark(#7c3aed, #c4a5ff);
+}
+[data-tone="file"] {
+  --tone: light-dark(#15803d, #6ee7a0);
+}
+[data-tone="time"] {
+  --tone: light-dark(#b45309, #fbbf5c);
+}
+[data-tone="logic"] {
+  --tone: light-dark(#be185d, #ff8fc4);
+}
+[data-tone="exclude"] {
+  --tone: light-dark(#dc2626, #ff8a8a);
+}
+.hl [data-tone],
+li[data-tone] .op {
+  color: var(--tone);
+}
+li[data-tone] .ico {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
 }
 
 input {

@@ -35,6 +35,11 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
       { id: "complete", title: "Complete Bang", glyph: "⇥", keys: "enter" },
     ];
   }
+  if (item.kind === "operator") {
+    return [
+      { id: "complete", title: "Insert Operator", glyph: "⇥", keys: "enter" },
+    ];
+  }
   if (item.kind === "command") {
     const list: PaletteAction[] = [
       { id: "open", title: "Run Command", glyph: "▶", keys: "enter" },

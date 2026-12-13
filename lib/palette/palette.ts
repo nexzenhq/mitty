@@ -20,6 +20,7 @@ import {
   SEARCH_SVG,
   VIEW_SVG,
 } from "./icons";
+import { toneSpans } from "../background/operators";
 import { matchRanges } from "../background/ranking";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
@@ -40,6 +41,7 @@ const KIND_LABEL: Record<Kind, string> = {
   bang: "Search",
   bangHint: "Complete",
   command: "",
+  operator: "Insert",
   calc: "",
 };
 
@@ -47,6 +49,10 @@ const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
   bookmarks: { label: "Bookmarks", placeholder: "Search bookmarks..." },
   history: { label: "History", placeholder: "Search history..." },
   bangs: { label: "Bangs", placeholder: "Search bangs by trigger or site..." },
+  google: {
+    label: "Google",
+    placeholder: "Type a search, Tab inserts an operator...",
+  },
 };
 const PRETTY_OP: Record<string, string> = { "*": "×", "/": "÷", "-": "−" };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
@@ -92,6 +98,8 @@ export function startPalette() {
   // Set while the palette is open.
   let host: HTMLElement | null = null;
   let input!: HTMLInputElement;
+  // Coloured copy of the input's text, drawn under it in the Google view.
+  let hl!: HTMLDivElement;
   let list!: HTMLUListElement;
   let foot!: HTMLDivElement;
   let panel!: HTMLDivElement;
@@ -106,7 +114,7 @@ export function startPalette() {
   // The calculator card's contents (items[0]).
   let calc: Calc | Conversion | null = null;
   let pendingTarget: { to: string; timer: number } | undefined;
-  // Set inside a "Search Bookmarks" / "Search History" view.
+  // Set inside a "Search Bookmarks" / "History Search" view.
   let scope: Scope | null = null;
   let prevFocus: Element | null = null;
   let menu: {
@@ -168,6 +176,7 @@ export function startPalette() {
     items.forEach((item, i) => {
       const li = el("li", i === sel ? "on" : "");
       li.dataset.kind = item.kind;
+      if (item.tone) li.dataset.tone = item.tone;
       if (item.kind === "calc" && calc) calcCard(li, calc);
       else row(li, item);
       li.addEventListener("click", () => {
@@ -205,8 +214,15 @@ export function startPalette() {
       if (item.kind === "search") {
         txt.append(
           item.title,
-          el("span", "sub", item.suggest ? "  Suggestion" : "  Search"),
+          el(
+            "span",
+            "sub",
+            `  ${item.sub ?? (item.suggest ? "Suggestion" : "Search")}`,
+          ),
         );
+      } else if (item.kind === "operator") {
+        txt.append(el("span", "op", item.title));
+        if (item.sub) txt.append(el("span", "sub", ` · ${item.sub}`));
       } else {
         const title = item.title || item.url || "";
         txt.append(...(item.kind === "url" ? [title] : marked(title, words)));
@@ -337,9 +353,33 @@ export function startPalette() {
     renderFoot();
   }
 
+  // Colour operators in the Google view's input. The input's own text turns
+  // transparent over this copy; only the caret and selection show from it.
+  function paintInput() {
+    const on = scope === "google";
+    hl.parentElement!.classList.toggle("hl-on", on);
+    if (!on) return hl.replaceChildren();
+    const line = el("span");
+    for (const { text, tone } of toneSpans(input.value)) {
+      if (!tone) line.append(text);
+      else {
+        const span = el("span", null, text);
+        span.dataset.tone = tone;
+        line.append(span);
+      }
+    }
+    hl.replaceChildren(line);
+    syncScroll();
+  }
+
+  function syncScroll() {
+    hl.scrollLeft = input.scrollLeft;
+  }
+
   // One query in flight at a time: keystrokes during it collapse into a
   // single follow-up instead of queueing a search each.
   async function refresh() {
+    paintInput();
     finishTarget(false);
     if (busy) {
       again = true;
@@ -596,7 +636,8 @@ export function startPalette() {
       return;
     }
     if (action.id === "complete") {
-      completeBang(item);
+      if (item.kind === "operator") insertOperator(item);
+      else completeBang(item);
       return;
     }
     if (action.id === "copy") {
@@ -632,6 +673,7 @@ export function startPalette() {
     scope = next;
     chip.hidden = !next;
     chip.textContent = next ? SCOPES[next].label : "";
+    if (next === "google") chip.insertAdjacentHTML("afterbegin", GOOGLE_SVG);
     input.placeholder = next ? SCOPES[next].placeholder : ROOT_PLACEHOLDER;
     input.value = q;
     sel = 0;
@@ -650,6 +692,24 @@ export function startPalette() {
     input.value = input.value.replace(/!\S*$/, item.complete ?? "");
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
+    refresh();
+  }
+
+  // Replace the token being typed with the operator ("site:", '""'), or
+  // append it after a space when the row says so (replaces is "").
+  function insertOperator(item: Item) {
+    closeMenu();
+    const text = item.complete ?? "";
+    const value = input.value;
+    const replaces = item.replaces ?? "";
+    const base =
+      replaces && value.endsWith(replaces)
+        ? value.slice(0, -replaces.length)
+        : value.replace(/\S$/, "$& ");
+    input.value = base + text;
+    const at = base.length + (item.caret ?? text.length);
+    input.focus();
+    input.setSelectionRange(at, at);
     refresh();
   }
 
@@ -689,7 +749,7 @@ export function startPalette() {
       return;
     }
 
-    // Tab completes the selected bang hint, or the first one shown.
+    // Tab completes the selected bang hint or operator, or the first shown.
     if (
       !menu &&
       e.key === "Tab" &&
@@ -699,11 +759,11 @@ export function startPalette() {
       !e.ctrlKey
     ) {
       e.preventDefault();
-      const hint =
-        items[sel]?.kind === "bangHint"
-          ? items[sel]
-          : items.find((i) => i.kind === "bangHint");
-      if (hint) completeBang(hint);
+      const isHint = (i: Item | undefined) =>
+        i?.kind === "bangHint" || i?.kind === "operator";
+      const hint = isHint(items[sel]) ? items[sel] : items.find(isHint);
+      if (hint?.kind === "operator") insertOperator(hint);
+      else if (hint) completeBang(hint);
       return;
     }
 
@@ -811,10 +871,15 @@ export function startPalette() {
     chip.addEventListener("click", () => setScope(null));
     input.spellcheck = false;
     input.autocomplete = "off";
+    hl = el("div", "hl");
+    const field = el("div", "field");
+    field.append(hl, input);
+    input.addEventListener("scroll", syncScroll, { passive: true });
+    input.addEventListener("keyup", syncScroll);
     list = el("ul", "results");
     list.addEventListener("scroll", updateFade, { passive: true });
     foot = el("div", "foot");
-    bar.append(chip, input);
+    bar.append(chip, field);
     panel.append(bar, list, foot);
     scrim.append(panel);
     root.append(scrim);

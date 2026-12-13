@@ -2,7 +2,17 @@
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
 
-Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "Search History" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
+Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "History Search" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
+
+## Google search builder
+
+Type `search help` (or run `> Google Search Builder`) to build a Google search with operators. The top row searches Google for what you typed. Below it, every operator is listed with an example: `"exact phrase"`, `-word`, `site:`, `filetype:`, `OR`, `intitle:`, `inurl:`, `intext:`, `before:`, `after:`, `*`, `AROUND(n)`, the `allin...:` forms and `define:`.
+
+Typing narrows the list by name or keyword (`pdf` finds `filetype:`). Tab or Enter on an operator swaps it in for the word you were typing, or appends it when nothing matched.
+
+Google has no typed syntax for time ranges or verbatim mode, so Mitty adds tokens for them: `@hour`, `@day`, `@week`, `@month`, `@year` and `@verbatim`. A search that uses one opens Google with the matching filter, anywhere in the palette.
+
+These hints work in the normal search too, once you type an operator: `site:` lists hosts from your open tabs, `filetype:` lists file types, `before:`/`after:` offer recent dates and `@` lists the filters. Tab completes them.
 
 ## Currency conversion
 
