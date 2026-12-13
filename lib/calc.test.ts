@@ -1,7 +1,9 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { calculate } from "./palette/calc";
+import { colorQuery } from "./palette/color";
 import { convertCurrency, parseCurrency } from "./palette/currency";
+import { dateQuery, timeZoneQuery } from "./palette/time";
 
 const answer = (q: string) => calculate(q)?.answer ?? null;
 
@@ -63,4 +65,38 @@ test("money per unit converts only the money", async () => {
     date: "2026-12-13",
   }));
   expect(result?.answer).toBe("£6.00/hour");
+});
+
+test("time zones convert a clock time between places", () => {
+  // 17:00 in London on a winter day is 09:00 in San Francisco.
+  const winter = Date.UTC(2026, 11, 13, 12);
+  const sf = timeZoneQuery("5pm ldn in sf", winter);
+  expect(sf?.words).toStartWith("San Francisco · Today · GMT-8");
+  expect(sf?.answer).toMatch(/^0?9:00/);
+  expect(timeZoneQuery("time in tokyo", winter)?.words).toBe("Tokyo · GMT+9");
+  expect(timeZoneQuery("screen time", winter)).toBeNull();
+});
+
+test("dates count from the start of today", () => {
+  const sunday = new Date(2026, 11, 13, 10);
+  expect(dateQuery("days until 25 dec", sunday)?.answer).toBe("12 days");
+  expect(dateQuery("monday in 3 weeks", sunday)?.words).toBe("in 22 days");
+  expect(dateQuery("35 days ago", sunday)?.words).toBe("35 days ago");
+  expect(dateQuery("5 days", sunday)).toBeNull();
+  expect(calculate("145 mins to timespan")?.answer).toBe("2 hours 25 minutes");
+});
+
+test("colors convert between hex, rgb and hsl", () => {
+  expect(colorQuery("#ff8800")?.answer).toBe("rgb(255, 136, 0)");
+  expect(colorQuery("#f80 to hsl")?.answer).toBe("hsl(32, 100%, 50%)");
+  expect(colorQuery("hsl(32 100% 50%) to hex")?.answer).toBe("#ff8800");
+  expect(colorQuery("#12")).toBeNull();
+});
+
+test("crypto works only when turned on", () => {
+  expect(parseCurrency("5 btc in gbp")).toBeNull();
+  expect(parseCurrency("5 btc in gbp", { crypto: true })).toMatchObject({
+    from: "BTC",
+    to: "GBP",
+  });
 });

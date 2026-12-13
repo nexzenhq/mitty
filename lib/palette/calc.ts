@@ -3,6 +3,7 @@
 // recursive-descent parser, since pages' CSP often blocks eval. Currencies
 // go through the same engine; see currency.ts.
 
+import { timespan } from "./time";
 import { findUnit, sameDims, type Dims, type UnitDef } from "./units";
 
 /** Expression text for the answer card: plain runs and operators. */
@@ -566,6 +567,8 @@ export interface Query {
   target?: string;
   /** Target units, when converting. */
   to: UnitPart[] | null;
+  /** "145 mins to timespan": hours and minutes. */
+  span?: boolean;
   /** Hex, binary or octal output. */
   radix?: (typeof RADIX)[string];
   parsed: Parsed;
@@ -579,13 +582,18 @@ export function parseQuery(q: string, opts: CalcOptions): Query | null {
   // Set inside the callback, which TypeScript can't see through.
   let to = null as UnitPart[] | null;
   let radix = undefined as Query["radix"];
+  let span = false;
   const split = splitTarget(normalized, (target) => {
     radix = RADIX[target.toLowerCase()];
-    if (radix) return true;
+    span = /^(time ?span|duration)$/i.test(target);
+    if (radix || span) return true;
     to = parseTarget(target, opts);
     return !!to;
   });
-  if (!split.target) radix = undefined;
+  if (!split.target) {
+    radix = undefined;
+    span = false;
+  }
   const tokens = lex(split.text);
   if (!tokens?.length) return null;
   const prefer = to ? dimsOf(to) : undefined;
@@ -628,6 +636,7 @@ export function parseQuery(q: string, opts: CalcOptions): Query | null {
     target: split.target,
     to,
     radix,
+    span,
     parsed,
     currencies,
   };
@@ -721,6 +730,12 @@ export function calculate(
   const parts: Part[] = [...query.parts];
   if (query.join && query.target)
     parts.push({ op: query.join }, { text: query.target });
+  if (query.span) {
+    const sec = [{ def: findUnit("sec")!, p: 1 }];
+    if (!sameDims(dimsOf(v.u), { T: 1 })) return null;
+    const answer = timespan(convert(v, sec, {}));
+    return { parts, answer, words: "Timespan", label: unitLabel(v.u) };
+  }
   if (query.radix) {
     const [base, prefix, words] = query.radix;
     if (v.u.length || !Number.isSafeInteger(v.n)) return null;

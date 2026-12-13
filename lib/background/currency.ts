@@ -1,4 +1,5 @@
 import { browser } from "wxt/browser";
+import { CRYPTO } from "../crypto";
 import type { CurrencyRate } from "../types";
 
 type Targets = Record<string, { count: number; last: number }>;
@@ -98,6 +99,35 @@ async function loadRates() {
   return snapshot;
 }
 
+// Coin prices move fast: one USD table from Coinbase, kept ten minutes.
+// Like the fiat table, it never says which pair or amount was asked for.
+let coins: { rates: Rates; fetched: number } | undefined;
+let coinsPending: Promise<Rates | undefined> | undefined;
+
+async function fetchCoins(): Promise<Rates | undefined> {
+  if (coins && Date.now() - coins.fetched < 10 * 60_000) return coins.rates;
+  try {
+    const response = await fetch(
+      "https://api.coinbase.com/v2/exchange-rates?currency=USD",
+      { credentials: "omit", signal: AbortSignal.timeout(5000) },
+    );
+    if (!response.ok) throw new Error("Coin rates unavailable");
+    const body = (await response.json()) as {
+      data?: { rates?: Record<string, string> };
+    };
+    const date = new Date().toISOString().slice(0, 10);
+    const rates: Rates = {};
+    for (const code of Object.keys(CRYPTO)) {
+      const rate = Number(body.data?.rates?.[code]);
+      if (Number.isFinite(rate) && rate > 0) rates[code] = { rate, date };
+    }
+    coins = { rates, fetched: Date.now() };
+  } catch {
+    // Offline: the last table, if any.
+  }
+  return coins?.rates;
+}
+
 export async function currencyRate(
   from: string,
   target?: string,
@@ -106,12 +136,24 @@ export async function currencyRate(
   pending ??= loadRates().finally(() => {
     pending = undefined;
   });
-  const [table, usage] = await Promise.all([pending, loadTargets()]);
+  const crypto = !!CRYPTO[from] || (!!target && !!CRYPTO[target]);
+  if (crypto) {
+    coinsPending ??= fetchCoins().finally(() => {
+      coinsPending = undefined;
+    });
+  }
+  const [table, usage, coinRates] = await Promise.all([
+    pending,
+    loadTargets(),
+    crypto ? coinsPending : undefined,
+  ]);
   if (!table) return null;
   const { rates } = table;
   const to = target ?? defaultTarget(from, usage, rates, Date.now());
-  const a = rates[from];
-  const b = rates[to];
+  const pick = (code: string) =>
+    CRYPTO[code] ? coinRates?.[code] : rates[code];
+  const a = pick(from);
+  const b = pick(to);
   if (!a || !b) return null;
   return { to, rate: b.rate / a.rate, date: a.date < b.date ? a.date : b.date };
 }

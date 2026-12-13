@@ -28,6 +28,12 @@ Type math or a conversion in plain language and the answer card appears above th
 - Units in arithmetic: `19m + 47%`, `5 ft + 3 in`, `45 + 34c`
 - Money per unit: `8 dollars/hour in gbp`
 
+- Time zones: `time in tokyo`, `5pm ldn in sf`, `9am est to ist`
+- Dates: `days until 25 dec`, `35 days ago`, `monday in 3 weeks`, `next friday`, `145 mins to timespan`
+- Crypto: `5 btc in gbp`, `0.5 eth to usd` (Coinbase's public rates, refreshed every ten minutes)
+- Colors: `#ff8800`, `#f80 to hsl`, `rgb(255 136 0) to hex`
+- Weather: `dhaka weather`, `weather in london`, `tokyo temp`, or just `weather` for the city your time zone names. Tab switches between Today and This Week. Forecasts come from [Open-Meteo](https://open-meteo.com/); only the place name you type is sent.
+
 Length, area, volume, mass, temperature, time, speed, data, angles and CSS sizes are supported. `pounds` means GBP unless you convert to a weight (`5 pounds to kg`).
 
 ## Currency conversion

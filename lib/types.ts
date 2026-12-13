@@ -15,7 +15,9 @@ export type Kind =
   /** The inline calculator's answer; only the palette makes these. */
   | "calc"
   /** A saved answer in the "Calculator History" view. */
-  | "calcEntry";
+  | "calcEntry"
+  /** The forecast card for "dhaka weather"; only the palette makes these. */
+  | "weather";
 
 export interface Item {
   kind: Kind;
@@ -72,6 +74,20 @@ export type Tone = "site" | "text" | "file" | "time" | "logic" | "exclude";
 /** A sub-view that searches one source only, opened by a "mode:" command. */
 export type Scope = "bookmarks" | "history" | "bangs" | "google" | "calc";
 
+/** A forecast, in the place's own time and the chosen unit. */
+export interface Weather {
+  /** "Dhaka, Bangladesh" */
+  place: string;
+  unit: "°C" | "°F";
+  now: { temp: number; code: number; day: boolean };
+  high: number;
+  low: number;
+  /** The next seven hours, labeled "14:00". */
+  hours: { label: string; temp: number; code: number; day: boolean }[];
+  /** Seven days from today, labeled "Today", "Mon"... */
+  days: { label: string; high: number; low: number; code: number }[];
+}
+
 /** A calculator answer or currency conversion, as it was shown. */
 export interface CalcEntry {
   expr: string;
@@ -105,6 +121,7 @@ export type Message =
   | { type: "currencyRate"; from: string; to?: string }
   | { type: "currencyUsed"; to: string }
   | { type: "calcUsed"; entry: CalcEntry }
+  | { type: "weather"; place: string; unit: "c" | "f" }
   | { type: "saveDraft"; draft: Draft }
   | { type: "draft" }
   | { type: "act"; item: Item; action: ActionId }

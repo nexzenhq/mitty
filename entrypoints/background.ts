@@ -16,6 +16,7 @@ import {
 } from "@/lib/background/popup";
 import { recordCalc } from "@/lib/background/calcHistory";
 import { loadSettings } from "@/lib/settings";
+import { weather } from "@/lib/background/weather";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
 import type { Context, Message } from "@/lib/types";
@@ -88,6 +89,9 @@ export default defineBackground(() => {
             () => reply(true),
             () => reply(false),
           );
+          return true;
+        case "weather":
+          weather(msg.place, msg.unit).then(reply, () => reply(null));
           return true;
         case "calcUsed":
           loadSettings().then((s) => {

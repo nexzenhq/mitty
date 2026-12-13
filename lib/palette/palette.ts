@@ -10,7 +10,12 @@ import type {
   Kind,
   Message,
   Scope,
+  Weather,
 } from "../types";
+import { CRYPTO } from "../crypto";
+import { colorQuery } from "./color";
+import { dateQuery, timeZoneQuery } from "./time";
+import { describe, weatherPlace, weatherUnit } from "./weather";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
 import {
@@ -58,6 +63,7 @@ const KIND_LABEL: Record<Kind, string> = {
   operator: "Insert",
   calc: "",
   calcEntry: "",
+  weather: "",
 };
 
 const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
@@ -100,6 +106,9 @@ function send(
   msg: Extract<Message, { type: "currencyRate" }>,
 ): Promise<CurrencyRate | null>;
 function send(msg: { type: "draft" }): Promise<Draft | null>;
+function send(
+  msg: Extract<Message, { type: "weather" }>,
+): Promise<Weather | null>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
   return browser.runtime.sendMessage(msg);
@@ -139,7 +148,9 @@ export function startPalette() {
   let again = false; // input changed while busy
   let lastQuery = "";
   // The calculator card's contents (items[0]).
-  let calc: Calc | Conversion | null = null;
+  let calc: (Calc & { swatch?: string }) | Conversion | null = null;
+  // The forecast card's contents (items[0]) and its open tab.
+  let forecast: { data: Weather; tab: "today" | "week" } | null = null;
   let pendingTarget: { to: string; timer: number } | undefined;
   // An answer on its way into Calculator History; see scheduleSave().
   let pendingSave: { entry: Omit<CalcEntry, "at">; timer: number } | undefined;
@@ -208,6 +219,7 @@ export function startPalette() {
       if (item.tone) li.dataset.tone = item.tone;
       if (item.group) li.dataset.group = item.group;
       if (item.kind === "calc" && calc) calcCard(li, calc);
+      else if (item.kind === "weather" && forecast) weatherCard(li, forecast);
       else row(li, item);
       li.addEventListener("click", () => {
         if (menu) return closeMenu();
@@ -285,7 +297,10 @@ export function startPalette() {
   }
 
   // Raycast-style answer card: expression -> answer, each with a caption.
-  function calcCard(li: HTMLLIElement, c: Calc | Conversion) {
+  function calcCard(
+    li: HTMLLIElement,
+    c: (Calc & { swatch?: string }) | Conversion,
+  ) {
     const expr = el("div", "expr");
     const arrow = el("span", "to", "→");
     const answer = el("div", "answer", c.answer);
@@ -300,7 +315,8 @@ export function startPalette() {
       right = dest ? currencyCaption(dest) : el("span", "cap", "Currency");
       if (c.result?.date) {
         const date = el("span", "rate-date", rateDate(c.result.date));
-        date.title = `Frankfurter · ${c.result.date}`;
+        const coins = [from, dest].some((code) => code && CRYPTO[code]);
+        date.title = `${coins ? "Coinbase" : "Frankfurter"} · ${c.result.date}`;
         arrow.append(date);
       }
       if (!c.answer) {
@@ -321,6 +337,13 @@ export function startPalette() {
         }
       }
     }
+    if ("swatch" in c && c.swatch) {
+      for (const value of [expr, answer]) {
+        const swatch = el("span", "swatch");
+        swatch.style.background = c.swatch;
+        value.prepend(swatch);
+      }
+    }
     const side = (value: Node, caption: Node) => {
       const s = el("div", "side");
       s.append(value, caption);
@@ -329,6 +352,88 @@ export function startPalette() {
     const card = el("div", "currency" in c ? "card conversion" : "card");
     card.append(side(expr, left), arrow, side(answer, right));
     li.append(el("div", "label", "Calculator"), card);
+  }
+
+  // Raycast-style forecast: now on the left, then the next hours or days.
+  function weatherCard(
+    li: HTMLLIElement,
+    f: { data: Weather; tab: "today" | "week" },
+  ) {
+    const { data } = f;
+    const head = el("div", "label");
+    head.append(el("span", null, "Weather Forecast"));
+    for (const [tab, name] of [
+      ["today", "Today"],
+      ["week", "This Week"],
+    ] as const) {
+      const button = el("button", f.tab === tab ? "tab on" : "tab", name);
+      button.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setForecastTab(tab);
+      });
+      head.append(button);
+    }
+    const [icon, cond] = describe(data.now.code, data.now.day);
+    const now = el("div", "now");
+    const temp = el("div", "temp", `${data.now.temp}°`);
+    temp.append(el("span", "icon", icon));
+    now.append(
+      temp,
+      el("div", "place", data.place),
+      el("div", "cond", cond),
+      el("div", "hl", `H: ${data.high}° L: ${data.low}°`),
+    );
+    const cols = el("div", "cols");
+    const col = (label: string, code: number, day: boolean, temp: string) => {
+      const c = el("div", "col");
+      c.append(
+        el("div", "when", label),
+        el("div", "icon", describe(code, day)[0]),
+        el("div", "deg", temp),
+      );
+      cols.append(c);
+    };
+    if (f.tab === "today") {
+      col("Now", data.now.code, data.now.day, `${data.now.temp}°`);
+      for (const h of data.hours) col(h.label, h.code, h.day, `${h.temp}°`);
+    } else {
+      for (const d of data.days)
+        col(d.label, d.code, true, `${d.high}° ${d.low}°`);
+    }
+    const card = el("div", "card");
+    card.append(now, cols);
+    li.append(head, card);
+  }
+
+  function setForecastTab(tab: "today" | "week") {
+    if (!forecast) return;
+    forecast.tab = tab;
+    const li = list.querySelector<HTMLLIElement>('li[data-kind="weather"]');
+    if (!li) return;
+    li.replaceChildren();
+    weatherCard(li, forecast);
+  }
+
+  // Shown once the forecast arrives, so a query that only looks like
+  // weather ("temp agency") never flashes an empty card.
+  async function loadWeather(id: number, place: string) {
+    await new Promise((done) => setTimeout(done, 300));
+    if (id !== seq || !host) return;
+    const unit = weatherUnit(settings.weatherUnit);
+    const data = await send({ type: "weather", place, unit }).catch(() => null);
+    if (id !== seq || !host || !data) return;
+    const [, cond] = describe(data.now.code, data.now.day);
+    forecast = { data, tab: forecast?.tab ?? "today" };
+    const item: Item = {
+      kind: "weather",
+      title: data.place,
+      sub: `${data.now.temp}${data.unit} ${cond} in ${data.place}`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`weather ${data.place}`)}`,
+    };
+    items = [item, ...items.filter((i) => i.kind !== "weather")];
+    sel = 0;
+    render();
+    if (IS_WINDOW) fitWindow();
   }
 
   function renderFoot() {
@@ -425,7 +530,11 @@ export function startPalette() {
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
     const calcOn = !scope && settings.calculator;
-    const calcOpts = { units: settings.calcUnits, remBase: settings.remBase };
+    const calcOpts = {
+      units: settings.calcUnits,
+      remBase: settings.remBase,
+      crypto: settings.calcCrypto,
+    };
     const currency =
       calcOn && settings.calcCurrency ? parseCurrency(q, calcOpts) : null;
     const conversionRequest = currency
@@ -450,7 +559,7 @@ export function startPalette() {
     const conversion: Conversion | null = currency
       ? { currency, answer: "" }
       : null;
-    const sum = conversion ?? (calcOn ? calculate(q, calcOpts) : null);
+    const sum = conversion ?? (calcOn ? answerFor(q, calcOpts) : null);
     const next: Item[] = [
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),
@@ -474,6 +583,9 @@ export function startPalette() {
     if (sum && !conversion) {
       scheduleSave({ expr: q.trim(), answer: sum.answer, kind: "math" });
     }
+    const place =
+      !sum && calcOn && settings.calcWeather ? weatherPlace(q) : null;
+    if (place) loadWeather(id, place);
 
     if (conversion && conversionRequest) {
       const { from, to, math } = conversion.currency;
@@ -512,6 +624,16 @@ export function startPalette() {
     const extra = await suggestions.catch(() => []);
     if (id !== seq || !host || !extra?.length) return;
     mergeSuggestions(extra);
+  }
+
+  // Math and units first, then times, dates and colors, as turned on.
+  function answerFor(q: string, opts: { units: boolean; remBase: number }) {
+    return (
+      calculate(q, opts) ??
+      (settings.calcTime ? timeZoneQuery(q) : null) ??
+      (settings.calcDates ? dateQuery(q) : null) ??
+      (settings.calcColor ? colorQuery(q) : null)
+    );
   }
 
   // Calculator History keeps answers that were copied or stayed on screen
@@ -833,6 +955,11 @@ export function startPalette() {
       !e.ctrlKey
     ) {
       e.preventDefault();
+      // On the forecast, Tab flips between Today and This Week.
+      if (items[sel]?.kind === "weather" && forecast) {
+        setForecastTab(forecast.tab === "today" ? "week" : "today");
+        return;
+      }
       const isHint = (i: Item | undefined) =>
         i?.kind === "bangHint" || i?.kind === "operator";
       const hint = isHint(items[sel]) ? items[sel] : items.find(isHint);
@@ -868,7 +995,12 @@ export function startPalette() {
 
     // Esc clears a sum first; the next Esc closes as usual.
     // Checks the input too: the card lingers until the cleared query returns.
-    if (e.key === "Escape" && input.value && items[0]?.kind === "calc") {
+    const card = items[0]?.kind;
+    if (
+      e.key === "Escape" &&
+      input.value &&
+      (card === "calc" || card === "weather")
+    ) {
       e.preventDefault();
       input.value = "";
       refresh();

@@ -1,3 +1,4 @@
+import { CRYPTO } from "../crypto";
 import type { CurrencyRate } from "../types";
 import { evaluateQuery, parseQuery, unitSuffix } from "./calc";
 
@@ -13,7 +14,22 @@ let codes: Set<string> | undefined;
 let names: Intl.DisplayNames | undefined;
 let aliases: Map<string, string> | undefined;
 
+const cryptoNames = new Map(
+  Object.entries(CRYPTO).flatMap(([code, name]) => [
+    [code.toLowerCase(), code],
+    [name.toLowerCase(), code],
+  ]),
+);
+cryptoNames.set("ether", "ETH");
+cryptoNames.set("bitcoins", "BTC");
+
+/** A coin's code from its code or name ("btc", "Bitcoin"). */
+export function cryptoCode(input: string) {
+  return cryptoNames.get(input.toLowerCase().trim());
+}
+
 export function currencyName(code: string) {
+  if (CRYPTO[code]) return CRYPTO[code];
   names ??= new Intl.DisplayNames("en", { type: "currency" });
   return names.of(code) ?? code;
 }
@@ -21,7 +37,7 @@ export function currencyName(code: string) {
 // ISO currency codes start with the region (including EU for EUR).
 // X codes and the former Netherlands Antilles have no single flag here.
 export function currencyFlag(code: string) {
-  if (code.startsWith("X") || code === "ANG") return;
+  if (code.startsWith("X") || code === "ANG" || CRYPTO[code]) return;
   return code.slice(0, 2).toLowerCase();
 }
 
@@ -129,6 +145,7 @@ function parseAmount(text: string) {
 export interface CurrencyOptions {
   units?: boolean;
   remBase?: number;
+  crypto?: boolean;
 }
 
 /** A single amount or arithmetic expression with an optional target. */
@@ -154,7 +171,9 @@ export function parseCurrency(q: string, opts: CurrencyOptions = {}) {
   const query = parseQuery(q, {
     units: opts.units ?? true,
     remBase: opts.remBase,
-    currency: currencyCode,
+    currency: opts.crypto
+      ? (text) => currencyCode(text) ?? cryptoCode(text)
+      : currencyCode,
   });
   if (!query?.currencies.size) return null;
   // A dry run checks the expression makes sense before asking for rates.
@@ -162,6 +181,18 @@ export function parseCurrency(q: string, opts: CurrencyOptions = {}) {
   const money = dry?.u.find((x) => x.def.currency);
   if (!dry || !money) return null;
   const [from] = query.currencies;
+  // A lone amount, like "5 btc": convert it to the usual target.
+  if (!query.parsed.acted && !query.to && query.parsed.units.length === 1) {
+    return {
+      text: query.text,
+      join: undefined,
+      target: undefined,
+      to: undefined,
+      from: from!,
+      amount: dry.n,
+      math: null,
+    };
+  }
   return {
     text: query.text,
     join: query.join,
@@ -216,6 +247,14 @@ export async function convertCurrency(query: CurrencyQuery, lookup: Lookup) {
 
 export function formatCurrency(value: number, to: string) {
   if (!Number.isFinite(value)) return "";
+  // Coins trade in tiny fractions; Intl only knows ISO currencies.
+  if (CRYPTO[to]) {
+    const digits = Math.max(
+      6,
+      Math.floor(Math.log10(Math.abs(value) || 1)) + 1,
+    );
+    return `${new Intl.NumberFormat("en-US", { maximumSignificantDigits: Math.min(21, digits) }).format(value)} ${to}`;
+  }
   const options = { style: "currency", currency: to } as const;
   const money = new Intl.NumberFormat("en-US", options);
   // Keep small conversions readable even below one minor unit.

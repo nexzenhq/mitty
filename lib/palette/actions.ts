@@ -30,6 +30,18 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
       },
     ];
   }
+  if (item.kind === "weather") {
+    return [
+      { id: "open", title: "Open Forecast", glyph: "☁", keys: "enter" },
+      {
+        id: "copy",
+        title: "Copy Weather",
+        glyph: "⎘",
+        keys: "shift+meta+c",
+        text: item.sub,
+      },
+    ];
+  }
   if (item.kind === "calcEntry") {
     return [
       {
