@@ -30,6 +30,12 @@ import {
 } from "./icons";
 import { toneSpans } from "../background/operators";
 import { matchRanges } from "../background/ranking";
+import {
+  DEFAULTS,
+  loadSettings,
+  onSettingsChange,
+  type Settings,
+} from "../settings";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
 
@@ -107,6 +113,14 @@ export function startPalette() {
   }
 
   const IS_WINDOW = location.pathname.endsWith("/panel.html");
+
+  // Defaults until storage answers; the first results are redrawn then.
+  let settings: Settings = DEFAULTS;
+  loadSettings().then((s) => {
+    settings = s;
+    if (host) refresh();
+  });
+  onSettingsChange((s) => (settings = s));
 
   // Set while the palette is open.
   let host: HTMLElement | null = null;
@@ -410,7 +424,8 @@ export function startPalette() {
     const id = ++seq;
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
-    const currency = scope ? null : parseCurrency(q);
+    const calcOn = !scope && settings.calculator;
+    const currency = calcOn && settings.calcCurrency ? parseCurrency(q) : null;
     const conversionRequest = currency
       ? convertCurrency(currency, (from, to) =>
           send({ type: "currencyRate", from, to }),
@@ -433,7 +448,7 @@ export function startPalette() {
     const conversion: Conversion | null = currency
       ? { currency, answer: "" }
       : null;
-    const sum = conversion ?? (scope ? null : calculate(q));
+    const sum = conversion ?? (calcOn ? calculate(q) : null);
     const next: Item[] = [
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),

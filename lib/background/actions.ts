@@ -5,6 +5,7 @@ import type { ActionId, Context, Item } from "../types";
 import { clearCalc, removeCalc } from "./calcHistory";
 import { runCommand } from "./commands";
 import { removeHistory } from "./history";
+import { loadSettings } from "../settings";
 import { googleUrl, hasFilters } from "./operators";
 import { closePopup } from "./popup";
 
@@ -12,9 +13,12 @@ import { closePopup } from "./popup";
  * Where a row opens. Searches with @time / @verbatim filters, and the Google
  * Search Builder's row, go to Google; other searches use the default engine.
  */
-function urlOf(item: Item): string | undefined {
+async function urlOf(item: Item): Promise<string | undefined> {
   if (item.kind !== "search" || item.url) return item.url;
-  return hasFilters(item.title) ? googleUrl(item.title) : undefined;
+  const { searchBuilder } = await loadSettings();
+  return searchBuilder && hasFilters(item.title)
+    ? googleUrl(item.title)
+    : undefined;
 }
 
 async function open(item: Item, inPlace: boolean, ctx: Context) {
@@ -45,7 +49,7 @@ async function open(item: Item, inPlace: boolean, ctx: Context) {
         )[0];
   }
 
-  const url = urlOf(item);
+  const url = await urlOf(item);
   if (item.kind === "search" && !url) {
     if (!target) {
       target = await browser.tabs.create({
@@ -77,7 +81,7 @@ export async function act(
       return open(item, true, ctx);
     case "open-window": {
       if (!ctx.tabId) await closePopup();
-      const url = urlOf(item);
+      const url = await urlOf(item);
       if (item.kind !== "search" || url) return browser.windows.create({ url });
       const win = await browser.windows.create({});
       return browser.search.query({

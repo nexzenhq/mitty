@@ -4,6 +4,10 @@ Raycast-style command palette and search bar for Chrome, with !bangs and live Go
 
 Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "History Search" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
 
+## Settings and add-ons
+
+Run `> Mitty Settings` (or open the extension's options) to change settings. Like Raycast's built-in extensions, each add-on has its own on/off switch: Calculator, Calculator History, Google Search Builder, Bangs and Google Suggestions. The Calculator page also turns individual features on or off and sets the rem size and temperature unit. Settings sync with your Chrome profile.
+
 ## Google search builder
 
 Type `search help` (or run `> Google Search Builder`) to build a Google search with operators. The top row searches Google for what you typed. Below it, every operator is listed with an example: `"exact phrase"`, `-word`, `site:`, `filetype:`, `OR`, `intitle:`, `inurl:`, `intext:`, `before:`, `after:`, `*`, `AROUND(n)`, the `allin...:` forms and `define:`.
@@ -63,6 +67,7 @@ To load a build by hand, open `chrome://extensions`, enable Developer mode, clic
 | `entrypoints/background.ts` | Service worker: shortcut, new tab takeover, message routing             |
 | `entrypoints/overlay.ts`    | Unlisted script injected into the active tab to show the palette        |
 | `entrypoints/panel/`        | Fallback popup window for pages that block injection (`chrome://` etc.) |
+| `entrypoints/options/`      | Settings page: add-on switches and calculator options                   |
 | `lib/background/`           | Search, ranking, history index, bangs, commands, actions                |
 | `lib/palette/`              | Palette UI (shadow DOM), styles, keyboard shortcuts                     |
 | `lib/types.ts`              | Result items and the message protocol shared by both sides              |

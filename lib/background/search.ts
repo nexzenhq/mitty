@@ -7,6 +7,7 @@ import { searchBookmarks } from "./bookmarks";
 import { calcHistoryRows } from "./calcHistory";
 import { findCommands } from "./commands";
 import { loadHistory, recentHistory, searchHistory } from "./history";
+import { loadSettings, type Settings } from "../settings";
 import { builderRows, operatorHints } from "./operators";
 import {
   DAY,
@@ -75,8 +76,9 @@ export async function query(raw: string): Promise<Item[]> {
     return byUse(cmds);
   }
 
+  const settings = await loadSettings();
   // "!yt cats": resolve the bang locally. No bang: fall through to Google.
-  const bangs = await bangRows(q);
+  const bangs = settings.bangs ? await bangRows(q) : null;
   if (bangs) return withIcons(bangs);
 
   // Start every lookup at once; a failed one just contributes no rows.
@@ -183,6 +185,7 @@ export async function query(raw: string): Promise<Item[]> {
   // Raycast. "search" alone isn't enough; it must name the source.
   // "search help" or "google operators" opens the Google Search Builder.
   const help =
+    settings.searchBuilder &&
     /^(search|google)$/.test(words[0] ?? "") &&
     words.length === 2 &&
     (words[1] ?? "").length >= 2 &&
@@ -224,7 +227,10 @@ export async function query(raw: string): Promise<Item[]> {
     rows.push(first);
     ranked.shift();
   }
-  rows.push({ kind: "search", title: q }, ...operatorHints(raw, hostsOf(tabs)));
+  rows.push(
+    { kind: "search", title: q },
+    ...(settings.searchBuilder ? operatorHints(raw, hostsOf(tabs)) : []),
+  );
   const same = (a: string | undefined, b: string) => {
     try {
       return new URL(a ?? "").href === new URL(b).href;
@@ -256,6 +262,13 @@ export async function query(raw: string): Promise<Item[]> {
   return withIcons(rows);
 }
 
+/** The add-on setting that turns each view on, if any. */
+const SCOPE_ADDON: Partial<Record<Scope, keyof Settings>> = {
+  bangs: "bangs",
+  google: "searchBuilder",
+  calc: "calcHistory",
+};
+
 /** The word that must be typed (or started) to put a view first. */
 const VIEW_SOURCE: Record<string, string> = {
   "mode:bookmarks": "bookmarks",
@@ -285,6 +298,8 @@ function byUse(items: Item[]): Item[] {
 export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
   const q = (raw || "").trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const addon = SCOPE_ADDON[scope];
+  if (addon && !(await loadSettings())[addon]) return [];
   if (scope === "calc") return calcHistoryRows(words);
   if (scope === "google") {
     return builderRows(raw, hostsOf(await browser.tabs.query({})));
@@ -390,6 +405,7 @@ type SuggestResponse = [
 
 export async function suggest(raw: string): Promise<string[]> {
   const q = (raw || "").trim();
+  if (!(await loadSettings()).suggestions) return [];
   if (!q || q.startsWith(">") || /(^|\s)!/.test(q) || toUrl(q)) return [];
   const key = q.toLowerCase();
   const cached = suggestCache.get(key);
