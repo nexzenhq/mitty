@@ -18,6 +18,18 @@ Google has no typed syntax for time ranges or verbatim mode, so Mitty adds token
 
 These hints work in the normal search too, once you type an operator: `site:` lists hosts from your open tabs, `filetype:` lists file types, `before:`/`after:` offer recent dates and `@` lists the filters. Tab completes them.
 
+## Calculator
+
+Type math or a conversion in plain language and the answer card appears above the results. Enter copies the answer.
+
+- Math: `60 + 74`, `4 power 6`, `square root of 625`, `5!`, `sin(30°)`, `2 * (3 + 4)^2`, `255 to hex`
+- Percentages: `32% of 5`, `50 + 10%`, `20% off 50`
+- Units: `23C to F`, `29 inches to cm`, `3 teaspoons in ml`, `100 km/h to mph`, `1 GB to MB`, `2rem to px`, `145 mins to hours`
+- Units in arithmetic: `19m + 47%`, `5 ft + 3 in`, `45 + 34c`
+- Money per unit: `8 dollars/hour in gbp`
+
+Length, area, volume, mass, temperature, time, speed, data, angles and CSS sizes are supported. `pounds` means GBP unless you convert to a weight (`5 pounds to kg`).
+
 ## Currency conversion
 
 Type `4000 bdt to euro`, `50 dollars in taka` or `$10 to British pounds` in the palette. Press Enter to copy the answer.

@@ -311,8 +311,8 @@ export function startPalette() {
     } else {
       left = el("span", "cap", c.label);
       right = el("span", "cap", c.words || c.answer);
-      for (const t of c.tokens) {
-        if ("num" in t) expr.append(t.text);
+      for (const t of c.parts) {
+        if ("text" in t) expr.append(t.text);
         else {
           const paren = t.op === "(" || t.op === ")";
           expr.append(
@@ -425,7 +425,9 @@ export function startPalette() {
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
     const calcOn = !scope && settings.calculator;
-    const currency = calcOn && settings.calcCurrency ? parseCurrency(q) : null;
+    const calcOpts = { units: settings.calcUnits, remBase: settings.remBase };
+    const currency =
+      calcOn && settings.calcCurrency ? parseCurrency(q, calcOpts) : null;
     const conversionRequest = currency
       ? convertCurrency(currency, (from, to) =>
           send({ type: "currencyRate", from, to }),
@@ -448,7 +450,7 @@ export function startPalette() {
     const conversion: Conversion | null = currency
       ? { currency, answer: "" }
       : null;
-    const sum = conversion ?? (calcOn ? calculate(q) : null);
+    const sum = conversion ?? (calcOn ? calculate(q, calcOpts) : null);
     const next: Item[] = [
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),

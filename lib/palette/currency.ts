@@ -1,5 +1,5 @@
 import type { CurrencyRate } from "../types";
-import { evaluate, OPS, type Token } from "./calc";
+import { evaluateQuery, parseQuery, unitSuffix } from "./calc";
 
 const symbols: Record<string, string> = {
   $: "USD",
@@ -126,51 +126,19 @@ function parseAmount(text: string) {
   return { num, text, currency };
 }
 
-function moneyTokens(text: string) {
-  const tokens: Token[] = [];
-  const currencies = new Set<string>();
-  // Keep hyphens inside currency names, e.g. Bosnia-Herzegovina.
-  for (const part of text.split(/([+−*/×÷^()]|-(?!\p{L})|(?<!\p{L})-)/u)) {
-    const value = part.trim();
-    if (!value) continue;
-    if (Object.hasOwn(OPS, value)) {
-      tokens.push({ op: OPS[value]! });
-      continue;
-    }
-    // "(10 + 5) USD" supplies a currency for the parenthesized subtotal.
-    const last = tokens.at(-1);
-    if (last && "op" in last && last.op === ")") {
-      const currency = currencyCode(value);
-      if (!currency) return null;
-      currencies.add(currency);
-      last.currency = currency;
-      continue;
-    }
-    const amount = parseAmount(value);
-    if (!amount) return null;
-    if (amount.currency) currencies.add(amount.currency);
-    tokens.push(amount);
-  }
-  const [from] = currencies;
-  if (!from) return null;
-  const amount = evaluate(tokens);
-  if (amount === null) return null;
-  return { from, amount, math: { tokens, currencies } };
+export interface CurrencyOptions {
+  units?: boolean;
+  remBase?: number;
 }
 
 /** A single amount or arithmetic expression with an optional target. */
-export function parseCurrency(q: string) {
+export function parseCurrency(q: string, opts: CurrencyOptions = {}) {
   const [text, join, target, extra] = q.trim().split(/\s+(to|in)\s+/i, 4);
-  if (
-    !text ||
-    extra ||
-    !/^[+−($£€৳₹¥.\d-]/.test(text) ||
-    !/[\p{L}$£€৳₹¥]/u.test(text)
-  )
+  if (!text || !/^[+−($£€৳₹¥.\d-]/.test(text) || !/[\p{L}$£€৳₹¥]/u.test(text))
     return null;
-  const to = target && currencyCode(target);
-  if (target && !to) return null;
-  const single = parseAmount(text);
+  // One amount: any currency name works, even "US Dollar (Next day)".
+  const to = target ? currencyCode(target) : undefined;
+  const single = extra || (target && !to) ? null : parseAmount(text);
   if (single?.currency) {
     return {
       text,
@@ -182,9 +150,27 @@ export function parseCurrency(q: string) {
       math: null,
     };
   }
-  const math = moneyTokens(text);
-  if (!math) return null;
-  return { text, join, target, to, ...math };
+  // Arithmetic, and money per unit like "8 dollars/hour in gbp".
+  const query = parseQuery(q, {
+    units: opts.units ?? true,
+    remBase: opts.remBase,
+    currency: currencyCode,
+  });
+  if (!query?.currencies.size) return null;
+  // A dry run checks the expression makes sense before asking for rates.
+  const dry = evaluateQuery(query);
+  const money = dry?.u.find((x) => x.def.currency);
+  if (!dry || !money) return null;
+  const [from] = query.currencies;
+  return {
+    text: query.text,
+    join: query.join,
+    target: query.target,
+    to: query.to?.find((x) => x.def.currency)?.def.currency,
+    from: from!,
+    amount: dry.n,
+    math: query,
+  };
 }
 
 export type CurrencyQuery = NonNullable<ReturnType<typeof parseCurrency>>;
@@ -203,27 +189,29 @@ export async function convertCurrency(query: CurrencyQuery, lookup: Lookup) {
     };
   }
 
-  // Normalize all operands to the first currency. Bare addends use that
-  // currency too. Only the final answer is rounded.
-  const dest = to ?? from;
+  // Everything is worth something in the first currency. Only the final
+  // answer is rounded.
   const codes = new Set(math.currencies);
-  codes.add(dest);
   codes.delete(from);
   const quotes = await Promise.all(
     [...codes].map((code) => lookup(from, code)),
   );
-  const rates = new Map([[from, 1]]);
+  const factors = new Map<string, number>();
   let date: string | undefined;
   for (const quote of quotes) {
     if (!quote) return null;
-    rates.set(quote.to, quote.rate);
+    factors.set(quote.to, 1 / quote.rate);
     if (!date || quote.date < date) date = quote.date;
   }
-  const result =
-    math.currencies.size > 1 ? evaluate(math.tokens, rates) : amount;
-  const rate = rates.get(dest);
-  if (result === null || !rate) return null;
-  return { to: dest, date, answer: formatCurrency(result * rate, dest) };
+  const result = evaluateQuery(math, { base: from, factors });
+  const money = result?.u.find((x) => x.def.currency)?.def.currency;
+  if (!result || !money) return null;
+  return {
+    to: money,
+    date,
+    answer:
+      formatCurrency(result.n, money) + unitSuffix(result.u, result.n, true),
+  };
 }
 
 export function formatCurrency(value: number, to: string) {
