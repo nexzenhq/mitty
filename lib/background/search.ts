@@ -4,6 +4,7 @@ import { browser, type Browser } from "wxt/browser";
 import type { Item, Scope } from "../types";
 import { bangRows, searchBangs } from "./bangs";
 import { searchBookmarks } from "./bookmarks";
+import { calcHistoryRows } from "./calcHistory";
 import { findCommands } from "./commands";
 import { loadHistory, recentHistory, searchHistory } from "./history";
 import { builderRows, operatorHints } from "./operators";
@@ -191,10 +192,8 @@ export async function query(raw: string): Promise<Item[]> {
       ? commands.filter((c) => {
           if (!c.id?.startsWith("mode:")) return false;
           if (help && c.id === "mode:google") return true;
-          // The source is the last word, or the first in "History Search".
           const parts = c.title.toLowerCase().split(" ");
-          const last = parts[parts.length - 1] ?? "";
-          const source = last === "search" ? (parts[0] ?? "") : last;
+          const source = VIEW_SOURCE[c.id] ?? "";
           return (
             words.every((w) => parts.some((p) => nearPrefix(w, p))) &&
             words.some((w) => nearPrefix(w, source))
@@ -257,6 +256,15 @@ export async function query(raw: string): Promise<Item[]> {
   return withIcons(rows);
 }
 
+/** The word that must be typed (or started) to put a view first. */
+const VIEW_SOURCE: Record<string, string> = {
+  "mode:bookmarks": "bookmarks",
+  "mode:history": "history",
+  "mode:bangs": "bangs",
+  "mode:google": "builder",
+  "mode:calc": "calculator",
+};
+
 /** Chrome's own New Tab page, under either of its URLs. */
 const isNewTabUrl = (url: string) =>
   /^chrome:\/\/(newtab|new-tab-page)\b/i.test(url);
@@ -271,12 +279,13 @@ function byUse(items: Item[]): Item[] {
 }
 
 /**
- * Results inside the "Search Bookmarks", "History Search", "Search Bangs" or
- * "Google Search Builder" view.
+ * Results inside the "Search Bookmarks", "History Search", "Search Bangs",
+ * "Google Search Builder" or "Calculator History" view.
  */
 export async function scopedQuery(raw: string, scope: Scope): Promise<Item[]> {
   const q = (raw || "").trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (scope === "calc") return calcHistoryRows(words);
   if (scope === "google") {
     return builderRows(raw, hostsOf(await browser.tabs.query({})));
   }

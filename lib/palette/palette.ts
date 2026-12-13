@@ -2,7 +2,15 @@
 // the fallback window (entrypoints/panel).
 
 import { browser } from "wxt/browser";
-import type { CurrencyRate, Draft, Item, Kind, Message, Scope } from "../types";
+import type {
+  CalcEntry,
+  CurrencyRate,
+  Draft,
+  Item,
+  Kind,
+  Message,
+  Scope,
+} from "../types";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
 import {
@@ -43,12 +51,17 @@ const KIND_LABEL: Record<Kind, string> = {
   command: "",
   operator: "Insert",
   calc: "",
+  calcEntry: "",
 };
 
 const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
   bookmarks: { label: "Bookmarks", placeholder: "Search bookmarks..." },
   history: { label: "History", placeholder: "Search history..." },
   bangs: { label: "Bangs", placeholder: "Search bangs by trigger or site..." },
+  calc: {
+    label: "Calculator",
+    placeholder: "Search past calculations and conversions...",
+  },
   google: {
     label: "Google",
     placeholder: "Type a search, Tab inserts an operator...",
@@ -114,6 +127,8 @@ export function startPalette() {
   // The calculator card's contents (items[0]).
   let calc: Calc | Conversion | null = null;
   let pendingTarget: { to: string; timer: number } | undefined;
+  // An answer on its way into Calculator History; see scheduleSave().
+  let pendingSave: { entry: Omit<CalcEntry, "at">; timer: number } | undefined;
   // Set inside a "Search Bookmarks" / "History Search" view.
   let scope: Scope | null = null;
   let prevFocus: Element | null = null;
@@ -177,6 +192,7 @@ export function startPalette() {
       const li = el("li", i === sel ? "on" : "");
       li.dataset.kind = item.kind;
       if (item.tone) li.dataset.tone = item.tone;
+      if (item.group) li.dataset.group = item.group;
       if (item.kind === "calc" && calc) calcCard(li, calc);
       else row(li, item);
       li.addEventListener("click", () => {
@@ -230,6 +246,10 @@ export function startPalette() {
         if (h && item.kind !== "url") txt.append(el("span", "sub", ` · ${h}`));
       }
 
+      if (item.kind === "calcEntry") {
+        li.append(ico, txt, el("span", "result", item.label ?? ""));
+        return;
+      }
       const tag = el("span", "tag", item.label || KIND_LABEL[item.kind] || "");
       tag.append(el("span", "arrow", "→"));
 
@@ -381,6 +401,7 @@ export function startPalette() {
   async function refresh() {
     paintInput();
     finishTarget(false);
+    finishSave(false);
     if (busy) {
       again = true;
       return;
@@ -433,6 +454,9 @@ export function startPalette() {
     lastQuery = q;
     render();
     if (IS_WINDOW) fitWindow();
+    if (sum && !conversion) {
+      scheduleSave({ expr: q.trim(), answer: sum.answer, kind: "math" });
+    }
 
     if (conversion && conversionRequest) {
       const { from, to, math } = conversion.currency;
@@ -446,6 +470,13 @@ export function startPalette() {
       calcCard(li, conversion);
       renderFoot();
       if (IS_WINDOW) fitWindow();
+      if (conversion.answer) {
+        scheduleSave({
+          expr: q.trim(),
+          answer: conversion.answer,
+          kind: "currency",
+        });
+      }
       // Only deliberate targets teach the default. A brief pause counts even
       // when the user reads the answer without copying it.
       if (
@@ -464,6 +495,24 @@ export function startPalette() {
     const extra = await suggestions.catch(() => []);
     if (id !== seq || !host || !extra?.length) return;
     mergeSuggestions(extra);
+  }
+
+  // Calculator History keeps answers that were copied or stayed on screen
+  // for a second, not every keystroke on the way ("4", "45", "45 b").
+  function scheduleSave(entry: Omit<CalcEntry, "at">) {
+    finishSave(false);
+    pendingSave = {
+      entry,
+      timer: window.setTimeout(() => finishSave(true), 1000),
+    };
+  }
+
+  function finishSave(save: boolean) {
+    if (!pendingSave) return;
+    window.clearTimeout(pendingSave.timer);
+    const entry = { ...pendingSave.entry, at: Date.now() };
+    if (save) send({ type: "calcUsed", entry });
+    pendingSave = undefined;
   }
 
   function finishTarget(learn: boolean) {
@@ -635,13 +684,21 @@ export function startPalette() {
       setScope(item.id.slice("mode:".length) as Scope);
       return;
     }
+    if (action.id === "edit") {
+      closeMenu();
+      setScope(null, item.title);
+      return;
+    }
     if (action.id === "complete") {
       if (item.kind === "operator") insertOperator(item);
       else completeBang(item);
       return;
     }
     if (action.id === "copy") {
-      if (item.kind === "calc") finishTarget(true);
+      if (item.kind === "calc") {
+        finishTarget(true);
+        finishSave(true);
+      }
       await copy(action.text || "");
       close();
       return;
@@ -924,6 +981,7 @@ export function startPalette() {
   function close({ silent = false } = {}) {
     if (!host) return;
     finishTarget(false);
+    finishSave(false);
     const { value: q, selectionStart, selectionEnd } = input;
     const range: Draft["range"] = [
       selectionStart ?? q.length,

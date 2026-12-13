@@ -13,7 +13,9 @@ export type Kind =
   /** A Google search operator to insert; see background/operators.ts. */
   | "operator"
   /** The inline calculator's answer; only the palette makes these. */
-  | "calc";
+  | "calc"
+  /** A saved answer in the "Calculator History" view. */
+  | "calcEntry";
 
 export interface Item {
   kind: Kind;
@@ -43,6 +45,8 @@ export interface Item {
   tone?: Tone;
   /** A Google suggestion rather than the typed query. */
   suggest?: boolean;
+  /** Heading shown above this row, e.g. "Today" in Calculator History. */
+  group?: string;
 }
 
 export type ActionId =
@@ -58,13 +62,24 @@ export type ActionId =
   | "reload"
   | "remove-history"
   | "bookmark"
-  | "ext-details";
+  | "ext-details"
+  | "remove-calc"
+  | "clear-calc";
 
 /** Colour groups for Google search operators; see background/operators.ts. */
 export type Tone = "site" | "text" | "file" | "time" | "logic" | "exclude";
 
 /** A sub-view that searches one source only, opened by a "mode:" command. */
-export type Scope = "bookmarks" | "history" | "bangs" | "google";
+export type Scope = "bookmarks" | "history" | "bangs" | "google" | "calc";
+
+/** A calculator answer or currency conversion, as it was shown. */
+export interface CalcEntry {
+  expr: string;
+  answer: string;
+  kind: "math" | "currency";
+  /** When it was saved, in ms. */
+  at: number;
+}
 
 /** What the palette showed when it closed; see background/draft.ts. */
 export interface Draft {
@@ -89,6 +104,7 @@ export type Message =
   | { type: "suggest"; q: string }
   | { type: "currencyRate"; from: string; to?: string }
   | { type: "currencyUsed"; to: string }
+  | { type: "calcUsed"; entry: CalcEntry }
   | { type: "saveDraft"; draft: Draft }
   | { type: "draft" }
   | { type: "act"; item: Item; action: ActionId }

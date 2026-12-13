@@ -310,6 +310,31 @@ mark {
   font-weight: 650;
 }
 
+/* Calculator History: the saved answer, always shown. */
+.result {
+  flex: none;
+  font-weight: 500;
+}
+
+/* Day headings ("Today", "Yesterday") sit above the first row of each day. */
+li[data-group] {
+  position: relative;
+  margin-top: 30px;
+
+  &::before {
+    content: attr(data-group);
+    position: absolute;
+    left: 13px;
+    top: -24px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  &:first-child {
+    margin-top: 24px;
+  }
+}
+
 .tag {
   flex: none;
   display: flex;

@@ -14,6 +14,7 @@ import {
   registerPopup,
   resizePopup,
 } from "@/lib/background/popup";
+import { recordCalc } from "@/lib/background/calcHistory";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
 import type { Context, Message } from "@/lib/types";
@@ -87,6 +88,9 @@ export default defineBackground(() => {
             () => reply(false),
           );
           return true;
+        case "calcUsed":
+          recordCalc(msg.entry);
+          return;
         case "saveDraft":
           saveDraft(msg.draft).catch(() => {});
           return;

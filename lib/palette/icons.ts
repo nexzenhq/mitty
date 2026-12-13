@@ -21,6 +21,8 @@ export const GOOGLE_SVG =
 // Glyphs for the "Search Bookmarks" / "History" / "Bangs" views, drawn white
 // on the Mitty orange tile.
 export const VIEW_SVG: Record<string, string> = {
+  "mode:calc":
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 1.5h12A2.5 2.5 0 0 1 20.5 4v16a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 20V4A2.5 2.5 0 0 1 6 1.5zm1.5 3v4h9v-4zM8 12a1.25 1.25 0 1 0 0 2.5A1.25 1.25 0 0 0 8 12zm4 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm4 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm-8 4.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm4 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm4 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"/></svg>',
   "mode:bookmarks":
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 2.5h12a1.5 1.5 0 0 1 1.5 1.5v17.2a.8.8 0 0 1-1.25.66L12 17.6l-6.25 4.26a.8.8 0 0 1-1.25-.66V4A1.5 1.5 0 0 1 6 2.5z"/></svg>',
   "mode:history":

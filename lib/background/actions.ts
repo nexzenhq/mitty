@@ -2,6 +2,7 @@
 
 import { browser } from "wxt/browser";
 import type { ActionId, Context, Item } from "../types";
+import { clearCalc, removeCalc } from "./calcHistory";
 import { runCommand } from "./commands";
 import { removeHistory } from "./history";
 import { googleUrl, hasFilters } from "./operators";
@@ -98,6 +99,10 @@ export async function act(
       }
       return browser.bookmarks.create({ title: item.title, url: item.url });
     }
+    case "remove-calc":
+      return removeCalc(item.title);
+    case "clear-calc":
+      return clearCalc();
     case "ext-details":
       return browser.tabs.create({
         url: `chrome://extensions/?id=${(item.id ?? "").slice(4)}`,

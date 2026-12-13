@@ -87,6 +87,12 @@ const VIEWS: Item[] = (
     ["history", "History Search", "↺", "visited recent past"],
     ["bangs", "Search Bangs", "!", "bang shortcuts duckduckgo sites"],
     [
+      "calc",
+      "Calculator History",
+      "=",
+      "calculations conversions currency math past answers",
+    ],
+    [
       "google",
       "Google Search Builder",
       "⌕",

@@ -4,8 +4,8 @@
 import type { ActionId, Item } from "../types";
 
 export interface PaletteAction {
-  /** "complete" and "copy" run in the page; the rest go to the worker. */
-  id: ActionId | "complete" | "copy";
+  /** "complete", "copy" and "edit" run in the page; the rest go to the worker. */
+  id: ActionId | "complete" | "copy" | "edit";
   title: string;
   glyph: string;
   /** Shortcut spec, e.g. "shift+meta+c". Empty for none. */
@@ -27,6 +27,39 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         glyph: "⎘",
         keys: "enter",
         text: item.title,
+      },
+    ];
+  }
+  if (item.kind === "calcEntry") {
+    return [
+      {
+        id: "copy",
+        title: "Copy Answer",
+        glyph: "⎘",
+        keys: "enter",
+        text: item.label,
+      },
+      {
+        id: "copy",
+        title: "Copy Expression",
+        glyph: "⎘",
+        keys: "shift+meta+c",
+        text: item.title,
+      },
+      { id: "edit", title: "Edit in Calculator", glyph: "✎", keys: "meta+e" },
+      {
+        id: "remove-calc",
+        title: "Delete Entry",
+        glyph: "✕",
+        keys: "ctrl+x",
+        stay: true,
+      },
+      {
+        id: "clear-calc",
+        title: "Clear History",
+        glyph: "⌫",
+        keys: "ctrl+shift+x",
+        stay: true,
       },
     ];
   }
