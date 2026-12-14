@@ -81,6 +81,21 @@ test("time zones convert a clock time between places", () => {
   expect(timeZoneQuery("screen time", winter)).toBeNull();
 });
 
+test("time zone conversions accept time after place names", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  for (const query of [
+    "3 pm bangladesh time to est",
+    "3 pm bangladesh time to est time",
+    "3pm in Bangladesh time to EST",
+  ]) {
+    const result = timeZoneQuery(query, winter);
+    expect(result?.answer).toBe("4:00 am");
+    expect(result?.parts).toEqual([{ text: "3:00 pm" }]);
+    expect(result?.words).toBe("Eastern Time · Today · GMT-5");
+  }
+  expect(timeZoneQuery("3 pm unknown time to est", winter)).toBeNull();
+});
+
 test("24-hour time format applies to city times and conversions", () => {
   const winter = Date.UTC(2026, 11, 13, 12);
   expect(timeZoneQuery("lisbon time", winter, "24")?.answer).toBe("12:00");
@@ -89,7 +104,22 @@ test("24-hour time format applies to city times and conversions", () => {
   ).toBe("00:00");
   const sf = timeZoneQuery("5pm ldn in sf", winter, "24");
   expect(sf?.answer).toBe("09:00");
-  expect(sf?.parts[0]).toEqual({ text: "17:00 London" });
+  expect(sf?.parts[0]).toEqual({ text: "17:00" });
+});
+
+test("time zone differences use the offsets at the converted instant", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  const summer = Date.UTC(2026, 6, 13, 12);
+  for (const [query, at, expected] of [
+    ["3pm ldn to est", winter, "5h behind"],
+    ["3pm dhaka to india", winter, "30m behind"],
+    ["3pm ldn to india", winter, "5h 30m ahead"],
+    ["3pm ldn to india", summer, "4h 30m ahead"],
+    ["3pm ldn to uk", winter, "Same time"],
+    ["11pm ldn to tokyo", winter, "9h ahead"],
+  ] as const) {
+    expect(timeZoneQuery(query, at)?.timeDifference).toBe(expected);
+  }
 });
 
 test("dates count from the start of today", () => {

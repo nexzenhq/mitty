@@ -112,7 +112,8 @@ export function findZone(text: string) {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/[.,]/g, "")
-    .trim();
+    .trim()
+    .replace(/\s+time$/, "");
   if (!key) return undefined;
   if (key === "here" || key === "local") {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -239,13 +240,13 @@ export function timeZoneQuery(
     /^now (?:in|at) (.+)$/i.exec(text);
   if (current) {
     const place = findZone(current[1]!);
-    if (!place) return null;
-    return {
-      parts: [{ text: `Time in ${place.name}` }],
-      answer: clock(now, place.zone, format),
-      label: dayWord(now, place.zone, now, localZone()),
-      words: `${place.name} · ${gmt(offset(now, place.zone))}`,
-    };
+    if (place)
+      return {
+        parts: [{ text: `Time in ${place.name}` }],
+        answer: clock(now, place.zone, format),
+        label: dayWord(now, place.zone, now, localZone()),
+        words: `${place.name} · ${gmt(offset(now, place.zone))}`,
+      };
   }
   // "<time> [place] in|to <place>": the clock first, then up to two places.
   const m =
@@ -258,15 +259,20 @@ export function timeZoneQuery(
   const to = findZone(m[3]!);
   if (!time || !from || !to) return null;
   const at = time === "now" ? now : instant(time[0], time[1], from.zone, now);
+  const difference = offset(at, to.zone) - offset(at, from.zone);
+  const hours = Math.floor(Math.abs(difference) / 60);
+  const minutes = Math.abs(difference) % 60;
+  const duration = [hours && `${hours}h`, minutes && `${minutes}m`]
+    .filter(Boolean)
+    .join(" ");
   return {
-    parts: [
-      { text: `${clock(at, from.zone, format)} ${from.name}` },
-      { op: "in" },
-      { text: to.name },
-    ],
+    parts: [{ text: clock(at, from.zone, format) }],
     answer: clock(at, to.zone, format),
     label: `${from.name} · ${gmt(offset(at, from.zone))}`,
     words: `${to.name} · ${dayWord(at, to.zone, at, from.zone)} · ${gmt(offset(at, to.zone))}`,
+    timeDifference: difference
+      ? `${duration} ${difference > 0 ? "ahead" : "behind"}`
+      : "Same time",
   };
 }
 

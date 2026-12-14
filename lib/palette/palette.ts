@@ -238,6 +238,7 @@ export function startPalette() {
     function row(li: HTMLLIElement, item: Item) {
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
+      if (item.id === "action:settings") ico.classList.add("mitty");
       if (item.kind === "tab") ico.classList.add("open");
       const svg = view ?? (item.id ? COMMAND_SVG[item.id] : undefined);
       if (svg) ico.innerHTML = svg;
@@ -299,6 +300,19 @@ export function startPalette() {
     return caption;
   }
 
+  function appendCalcText(parent: HTMLElement, text: string) {
+    const time = /^(\d{1,2}:\d{2})(\s+)(am|pm)(?=\s|$)/.exec(text);
+    if (!time) {
+      parent.append(text);
+      return;
+    }
+    parent.append(
+      time[1]!,
+      el("span", "day-period", `${time[2]}${time[3]}`),
+      text.slice(time[0].length),
+    );
+  }
+
   // Raycast-style answer card: expression -> answer, each with a caption.
   function calcCard(
     li: HTMLLIElement,
@@ -306,7 +320,8 @@ export function startPalette() {
   ) {
     const expr = el("div", "expr");
     const arrow = el("span", "to", "→");
-    const answer = el("div", "answer", c.answer);
+    const answer = el("div", "answer");
+    appendCalcText(answer, c.answer);
     let left: HTMLSpanElement;
     let right: HTMLSpanElement;
     if ("currency" in c) {
@@ -328,9 +343,11 @@ export function startPalette() {
       }
     } else {
       left = el("span", "cap", c.label);
+      if (c.timeDifference)
+        arrow.append(el("span", "time-difference", c.timeDifference));
       right = el("span", "cap", c.words || c.answer);
       for (const t of c.parts) {
-        if ("text" in t) expr.append(t.text);
+        if ("text" in t) appendCalcText(expr, t.text);
         else {
           const paren = t.op === "(" || t.op === ")";
           expr.append(

@@ -18,6 +18,8 @@ export interface Calc {
   words: string;
   /** Caption under the expression: "Sum" for only +, a unit, and so on. */
   label: string;
+  /** Destination's clock difference relative to the source zone. */
+  timeDifference?: string;
 }
 
 export interface CalcOptions {
