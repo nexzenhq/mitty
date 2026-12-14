@@ -3,6 +3,7 @@
 import { browser } from "wxt/browser";
 import type { Context, Item } from "../types";
 import { loadSettings } from "../settings";
+import { openSettings } from "./settingsWindow";
 import { looseMatches } from "./ranking";
 
 /**
@@ -186,7 +187,7 @@ export async function runCommand(item: Item, ctx: Context): Promise<unknown> {
 
   switch (arg) {
     case "settings":
-      return browser.runtime.openOptionsPage();
+      return openSettings();
     case "new-tab-page":
       newTabGate.allowNext = true;
       return browser.tabs.create({

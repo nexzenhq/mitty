@@ -6,7 +6,9 @@ Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` c
 
 ## Settings and add-ons
 
-Run `> Mitty Settings` (or open the extension's options) to change settings. Like Raycast's built-in extensions, each add-on has its own on/off switch: Calculator, Calculator History, Google Search Builder, Bangs and Google Suggestions. The Calculator page also turns individual features on or off and sets the rem size and temperature unit. Settings sync with your Chrome profile.
+Click the Mitty toolbar icon to toggle **Open on new tab** or **Google suggestions**. Turning off **Open on new tab** keeps Chrome's normal new tab behavior.
+
+Choose **All settings**, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. Like Raycast's built-in extensions, each add-on has its own on/off switch: Calculator, Calculator History, Google Search Builder, Bangs and Google Suggestions. The Calculator page also turns individual features on or off and sets the rem size and temperature unit. Settings sync with your Chrome profile.
 
 ## Google search builder
 
@@ -85,7 +87,9 @@ To load a build by hand, open `chrome://extensions`, enable Developer mode, clic
 | `entrypoints/background.ts` | Service worker: shortcut, new tab takeover, message routing             |
 | `entrypoints/overlay.ts`    | Unlisted script injected into the active tab to show the palette        |
 | `entrypoints/panel/`        | Fallback popup window for pages that block injection (`chrome://` etc.) |
-| `entrypoints/options/`      | Settings page: add-on switches and calculator options                   |
+| `entrypoints/options/`      | Settings window with add-on switches and calculator options             |
+| `entrypoints/popup/`        | Toolbar quick settings                                                  |
+| `components/`               | Shared Preact settings UI, Base UI controls and Tailwind theme          |
 | `lib/background/`           | Search, ranking, history index, bangs, commands, actions                |
 | `lib/palette/`              | Palette UI (shadow DOM), styles, keyboard shortcuts                     |
 | `lib/types.ts`              | Result items and the message protocol shared by both sides              |

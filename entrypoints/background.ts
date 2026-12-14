@@ -1,4 +1,5 @@
 import { browser, type Browser } from "wxt/browser";
+import { openSettings } from "@/lib/background/settingsWindow";
 import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
@@ -55,6 +56,8 @@ export default defineBackground(() => {
       return;
     }
 
+    if (!(await loadSettings()).openOnNewTab) return;
+
     const siblings = await browser.tabs.query({ windowId: newTab.windowId });
     const [prev] = siblings
       .filter((t) => t.id !== newTab.id)
@@ -73,6 +76,12 @@ export default defineBackground(() => {
         ? { windowId: sender.tab.windowId, tabId: sender.tab.id ?? null }
         : { windowId: originWindowId(), tabId: null };
       switch (msg.type) {
+        case "openSettings":
+          openSettings().then(
+            () => reply(true),
+            () => reply(false),
+          );
+          return true;
         case "query":
           (msg.scope ? scopedQuery(msg.q, msg.scope) : query(msg.q)).then(
             reply,

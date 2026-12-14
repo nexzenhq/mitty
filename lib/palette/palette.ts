@@ -922,6 +922,13 @@ export function startPalette() {
     if (!host) return;
     e.stopPropagation();
 
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+      e.preventDefault();
+      send({ type: "openSettings" });
+      close();
+      return;
+    }
+
     // Cmd+Enter: always search the typed text, whatever row is selected.
     if (e.metaKey && !e.shiftKey && !e.altKey && e.key === "Enter") {
       e.preventDefault();

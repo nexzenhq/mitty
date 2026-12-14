@@ -1,0 +1,74 @@
+@import "tailwindcss" source(none);
+@source "../../entrypoints/options";
+@source "../../entrypoints/popup";
+@source "..";
+
+@theme {
+  --color-ink: #221b12;
+  --color-cream: #fff7ec;
+  --color-apricot: #ffc271;
+  --color-gold: #ffb900;
+  --color-primary: #ff9d52;
+  --color-night: #0a0a0a;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-night text-cream font-sans antialiased;
+    background-image:
+      radial-gradient(ellipse 85% 76% at 52% -18%, #ffb90080, transparent 85%),
+      linear-gradient(
+        180deg,
+        #b3521d 0%,
+        #713316 24%,
+        #341e14 48%,
+        #160f0c 68%,
+        var(--color-night) 94%
+      );
+    background-attachment: fixed;
+    color-scheme: dark;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+  button,
+  [role="switch"],
+  select {
+    cursor: pointer;
+  }
+}
+/* Chrome sets a separate default font size on extension pages. */
+body {
+  @apply text-sm;
+}
+
+@utility glass {
+  background-image: linear-gradient(145deg, #fff7ec1a, #fff7ec04 65%);
+  box-shadow:
+    inset 0 1px 0 #fff7ec26,
+    inset 0 0 0 1px #fff7ec10,
+    0 12px 36px #0a0a0a26;
+  backdrop-filter: blur(28px) saturate(125%);
+}
+@utility display-title {
+  background-image: linear-gradient(
+    155deg,
+    var(--color-cream) 14%,
+    #fff7ec99 84%
+  );
+  background-clip: text;
+  color: transparent;
+  letter-spacing: -0.065em;
+  line-height: 1.08;
+  font-weight: 600;
+  text-wrap: balance;
+}
+@utility glow {
+  background-image:
+    radial-gradient(ellipse at 55% 100%, var(--color-gold), transparent 75%),
+    linear-gradient(120deg, var(--color-apricot), var(--color-primary));
+  box-shadow:
+    inset 0 1px 3px #fff7ec99,
+    0 2px 16px #ff9d5226;
+}

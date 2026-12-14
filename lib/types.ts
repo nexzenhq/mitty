@@ -127,6 +127,7 @@ export type Message =
   | { type: "act"; item: Item; action: ActionId }
   /** A result was opened from the root list after typing `q`. */
   | { type: "used"; item: Item; q: string }
+  | { type: "openSettings" }
   | { type: "close" }
   | { type: "resize"; height: number };
 

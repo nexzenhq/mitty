@@ -4,6 +4,8 @@
 import { browser } from "wxt/browser";
 
 export const DEFAULTS = {
+  openOnNewTab: true,
+
   // Add-ons, each with an on/off switch like Raycast's built-in extensions.
   calculator: true,
   calcHistory: true,

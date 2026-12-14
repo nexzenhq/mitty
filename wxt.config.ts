@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "wxt";
@@ -5,6 +6,15 @@ import { currencyFlag } from "./lib/palette/currency";
 
 // Icons come from public/icon-<size>.png and the version from package.json.
 export default defineConfig({
+  vite: () => ({
+    plugins: [tailwindcss()],
+    resolve: {
+      alias: {
+        "react-dom": "preact/compat",
+        react: "preact/compat",
+      },
+    },
+  }),
   hooks: {
     "build:publicAssets"(_, files) {
       const license = fileURLToPath(import.meta.resolve("flag-icons/LICENSE"));
