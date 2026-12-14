@@ -128,11 +128,12 @@ test("the latest eligible target wins for two minutes, then frequency wins", () 
   const now = 500_000;
   const targets = {
     BDT: { count: 100, last: now },
+    BTC: { count: 200, last: now },
     GBP: { count: 1, last: now - 1000 },
     USD: { count: 10, last: now - 2000 },
   };
-  const base = { rate: 1, date: "2026-01-01" };
-  const rates = { BDT: base, GBP: base, USD: base };
+  const base = 1;
+  const rates = { BDT: base, GBP: base, USD: base, BTC: 0.00001 };
   expect(defaultTarget("BDT", targets, rates, now + 118_999)).toBe("GBP");
   expect(defaultTarget("BDT", targets, rates, now + 119_000)).toBe("USD");
   expect(defaultTarget("BDT", targets, { USD: base }, now)).toBe("USD");

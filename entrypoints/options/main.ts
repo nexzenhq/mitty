@@ -75,7 +75,7 @@ const PAGES: Page[] = [
         type: "toggle",
         key: "calcCurrency",
         label: "Currency conversion",
-        desc: "Reference rates from Frankfurter, fetched at most once an hour.",
+        desc: "Coinbase rates, fetched on demand and cached for ten minutes.",
       },
       {
         type: "toggle",

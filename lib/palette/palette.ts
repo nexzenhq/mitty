@@ -12,7 +12,6 @@ import type {
   Scope,
   Weather,
 } from "../types";
-import { CRYPTO } from "../crypto";
 import { colorQuery } from "./color";
 import { dateQuery, timeZoneQuery } from "./time";
 import { describe, weatherPlace, weatherUnit } from "./weather";
@@ -315,8 +314,7 @@ export function startPalette() {
       right = dest ? currencyCaption(dest) : el("span", "cap", "Currency");
       if (c.result?.date) {
         const date = el("span", "rate-date", rateDate(c.result.date));
-        const coins = [from, dest].some((code) => code && CRYPTO[code]);
-        date.title = `${coins ? "Coinbase" : "Frankfurter"} · ${c.result.date}`;
+        date.title = `Coinbase · Fetched ${c.result.date} UTC`;
         arrow.append(date);
       }
       if (!c.answer) {

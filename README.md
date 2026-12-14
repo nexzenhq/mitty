@@ -30,7 +30,7 @@ Type math or a conversion in plain language and the answer card appears above th
 
 - Time zones: `time in tokyo`, `5pm ldn in sf`, `9am est to ist`
 - Dates: `days until 25 dec`, `35 days ago`, `monday in 3 weeks`, `next friday`, `145 mins to timespan`
-- Crypto: `5 btc in gbp`, `0.5 eth to usd` (Coinbase's public rates, refreshed every ten minutes)
+- Crypto: `5 btc in gbp`, `0.5 eth to usd`
 - Colors: `#ff8800`, `#f80 to hsl`, `rgb(255 136 0) to hex`
 - Weather: `dhaka weather`, `weather in london`, `tokyo temp`, or just `weather` for the city your time zone names. Tab switches between Today and This Week. Forecasts come from [Open-Meteo](https://open-meteo.com/); only the place name you type is sent.
 
@@ -48,7 +48,7 @@ With just `45 bdt`, Mitty picks the last target you used within two minutes, the
 
 An explicit target counts once when you view the result for half a second or copy it. Mitty stores target counts and last-used times locally. Automatic targets never count.
 
-Mitty checks [Frankfurter](https://frankfurter.dev/) for reference rates on demand, at most once an hour after a successful update. It fetches a full table, calculates locally and shows the rate date. The last table stays available offline.
+Mitty fetches one [Coinbase](https://api.coinbase.com/v2/exchange-rates?currency=USD) rate table for currencies and crypto on demand and caches it for ten minutes. Conversions run locally. The calculator shows the fetch date and keeps the last table available offline.
 
 ## Calculator history
 
