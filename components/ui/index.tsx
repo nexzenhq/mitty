@@ -45,10 +45,7 @@ export function Switch({
 export function Card({ className, ...props }: ComponentProps<"section">) {
   return (
     <section
-      className={cn(
-        "glass rounded-[28px] bg-night/35 px-6 py-2 text-cream",
-        className,
-      )}
+      className={cn("rounded-2xl bg-black/35 px-6 py-2 text-cream", className)}
       {...props}
     />
   );
@@ -57,10 +54,7 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
 export function Title({ className, ...props }: ComponentProps<"h1">) {
   return (
     <h1
-      className={cn(
-        "display-title w-fit max-w-full pb-1 pr-1 text-[clamp(2.5rem,7vw,4.75rem)]",
-        className,
-      )}
+      className={cn("display-title text-[clamp(2rem,6vw,3rem)]", className)}
       {...props}
     />
   );

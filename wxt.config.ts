@@ -17,6 +17,25 @@ export default defineConfig({
   }),
   hooks: {
     "build:publicAssets"(_, files) {
+      const solar = dirname(
+        fileURLToPath(import.meta.resolve("@solar-icons/react/package.json")),
+      );
+      files.push(
+        {
+          absoluteSrc: fileURLToPath(
+            import.meta.resolve("@fontsource/lexend/LICENSE"),
+          ),
+          relativeDest: "licenses/lexend.txt",
+        },
+        {
+          absoluteSrc: join(solar, "LICENSE"),
+          relativeDest: "licenses/solar-react.txt",
+        },
+        {
+          absoluteSrc: join(solar, "LICENSE-THIRD-PARTY"),
+          relativeDest: "licenses/solar-icons.txt",
+        },
+      );
       const license = fileURLToPath(import.meta.resolve("flag-icons/LICENSE"));
       files.push({ absoluteSrc: license, relativeDest: "flags/LICENSE.txt" });
       const flags = new Set(

@@ -1,3 +1,4 @@
+@import "@fontsource/lexend/latin-500.css";
 @import "tailwindcss" source(none);
 @source "../../entrypoints/options";
 @source "../../entrypoints/popup";
@@ -10,31 +11,37 @@
   --color-gold: #ffb900;
   --color-primary: #ff9d52;
   --color-night: #0a0a0a;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-nav: "Lexend", sans-serif;
 }
 
 @layer base {
   body {
     @apply bg-night text-cream font-sans antialiased;
+    color-scheme: dark;
+  }
+  /* Shared by the settings window and toolbar popup. */
+  .settings-surface {
     background-image:
-      radial-gradient(ellipse 85% 76% at 52% -18%, #ffb90080, transparent 85%),
+      radial-gradient(
+        ellipse 74% 113% at 50% -48%,
+        rgb(255 185 0 / 31.626%),
+        transparent 85%
+      ),
       linear-gradient(
         180deg,
         #b3521d 0%,
-        #713316 24%,
-        #341e14 48%,
-        #160f0c 68%,
-        var(--color-night) 94%
+        #713316 21.63%,
+        #4d2513 36.54%,
+        #341c11 48.08%,
+        var(--color-night) 74.52%
       );
-    background-attachment: fixed;
-    color-scheme: dark;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-primary;
   }
   button,
-  [role="switch"],
-  select {
+  [role="switch"] {
     cursor: pointer;
   }
 }
@@ -43,26 +50,18 @@ body {
   @apply text-sm;
 }
 
-@utility glass {
-  background-image: linear-gradient(145deg, #fff7ec1a, #fff7ec04 65%);
-  box-shadow:
-    inset 0 1px 0 #fff7ec26,
-    inset 0 0 0 1px #fff7ec10,
-    0 12px 36px #0a0a0a26;
-  backdrop-filter: blur(28px) saturate(125%);
+@utility sidebar {
+  border-radius: 10px 12px 12px 10px;
+  background: rgb(0 0 0 / 35%);
+  box-shadow: inset 0 0 24px rgb(255 194 113 / 24%);
 }
 @utility display-title {
-  background-image: linear-gradient(
-    155deg,
-    var(--color-cream) 14%,
-    #fff7ec99 84%
-  );
+  background-image: linear-gradient(106.82deg, #fbeede 12.24%, #e9c1a1 43.79%);
   background-clip: text;
   color: transparent;
-  letter-spacing: -0.065em;
-  line-height: 1.08;
-  font-weight: 600;
-  text-wrap: balance;
+  text-shadow: 0 0 3.82px rgb(255 247 236 / 19%);
+  line-height: 0.9;
+  font-weight: 700;
 }
 @utility glow {
   background-image:

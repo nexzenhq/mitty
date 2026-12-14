@@ -1,9 +1,7 @@
-import {
-  GOOGLE_SVG,
-  MITTY_SVG,
-  SEARCH_SVG,
-  VIEW_SVG,
-} from "@/lib/palette/icons";
+import { SettingsIcon } from "@solar-icons/react/bold-duotone/settings";
+import { CalculatorIcon } from "@solar-icons/react/bold-duotone/calculator";
+import { CloudSun2Icon } from "@solar-icons/react/bold-duotone/cloud-sun-2";
+import { DangerSquareIcon } from "@solar-icons/react/bold-duotone/danger-square";
 import type { Settings } from "@/lib/settings";
 
 type Key = keyof Settings;
@@ -31,7 +29,7 @@ interface Page {
   id: string;
   title: string;
   desc: string;
-  icon: string;
+  Icon: typeof SettingsIcon;
   /** The add-on's own on/off switch, shown in the page header. */
   addon?: BoolKey;
   fields: Field[];
@@ -54,16 +52,25 @@ export const suggestions = {
 export const PAGES: Page[] = [
   {
     id: "general",
-    title: "General",
-    desc: "Choose how you open Mitty.",
-    icon: MITTY_SVG,
-    fields: [openOnNewTab],
+    title: "General Settings",
+    desc: "Choose how Mitty opens and searches.",
+    Icon: SettingsIcon,
+    fields: [
+      openOnNewTab,
+      suggestions,
+      {
+        type: "toggle",
+        key: "searchBuilder",
+        label: "Google Search Builder",
+        desc: "Type “search help” to explore operators, time filters and more.",
+      },
+    ],
   },
   {
     id: "calculator",
     title: "Calculator",
-    desc: "Math, units, currencies, time zones and dates in plain language.",
-    icon: VIEW_SVG["mode:calc"]!,
+    desc: "Maths, units, currencies, time zones and dates in plain language",
+    Icon: CalculatorIcon,
     addon: "calculator",
     fields: [
       {
@@ -104,20 +111,9 @@ export const PAGES: Page[] = [
       },
       {
         type: "toggle",
-        key: "calcWeather",
-        label: "Weather",
-        desc: "Forecasts from Open-Meteo for any city.",
-      },
-      {
-        type: "select",
-        key: "weatherUnit",
-        label: "Temperature unit",
-        desc: "Automatic uses °F in the US and °C elsewhere.",
-        options: [
-          ["auto", "Automatic"],
-          ["c", "Celsius"],
-          ["f", "Fahrenheit"],
-        ],
+        key: "calcHistory",
+        label: "Calculator History",
+        desc: "Keep recent answers grouped by day.",
       },
       {
         type: "number",
@@ -142,42 +138,37 @@ export const PAGES: Page[] = [
       "145 mins to timespan",
       "#ff8800 to rgb",
       "2rem to px",
-      "dhaka weather",
+      "> Calculator History",
     ],
   },
   {
-    id: "calcHistory",
-    title: "Calculator History",
-    desc: "Answers you copied or kept on screen, grouped by day.",
-    icon: VIEW_SVG["mode:history"]!,
-    addon: "calcHistory",
-    fields: [],
-    examples: ["> Calculator History", "calc"],
-  },
-  {
-    id: "searchBuilder",
-    title: "Google Search Builder",
-    desc: "Build searches with Google's operators, plus time and verbatim filters.",
-    icon: GOOGLE_SVG,
-    addon: "searchBuilder",
-    fields: [],
-    examples: ["search help", "rust site:github.com", "news @week"],
+    id: "weather",
+    title: "Weather",
+    desc: "Forecasts from Open-Meteo for any city.",
+    Icon: CloudSun2Icon,
+    addon: "calcWeather",
+    fields: [
+      {
+        type: "select",
+        key: "weatherUnit",
+        label: "Temperature unit",
+        desc: "Automatic uses °F in the US and °C elsewhere.",
+        options: [
+          ["auto", "Automatic"],
+          ["c", "Celsius"],
+          ["f", "Fahrenheit"],
+        ],
+      },
+    ],
+    examples: ["dhaka weather", "weather in london"],
   },
   {
     id: "bangs",
     title: "Bangs",
     desc: "DuckDuckGo !bangs search a site directly, like !yt or !gh.",
-    icon: VIEW_SVG["mode:bangs"]!,
+    Icon: DangerSquareIcon,
     addon: "bangs",
     fields: [],
     examples: ["!yt lofi", "cats !w", "> Search Bangs"],
-  },
-  {
-    id: "suggestions",
-    title: "Google Suggestions",
-    desc: "Live search suggestions from Google while you type.",
-    icon: SEARCH_SVG,
-    addon: "suggestions",
-    fields: [],
   },
 ];

@@ -8,7 +8,7 @@ Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` c
 
 Click the Mitty toolbar icon to toggle **Open on new tab** or **Google suggestions**. Turning off **Open on new tab** keeps Chrome's normal new tab behavior.
 
-Choose **All settings**, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. Like Raycast's built-in extensions, each add-on has its own on/off switch: Calculator, Calculator History, Google Search Builder, Bangs and Google Suggestions. The Calculator page also turns individual features on or off and sets the rem size and temperature unit. Settings sync with your Chrome profile.
+Choose **All settings**, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. General Settings includes Google Search Builder and suggestions. Calculator includes history, conversions and the rem size. Weather has its own temperature settings and requires Calculator. Bangs controls direct site searches. Settings sync with your Chrome profile.
 
 ## Google search builder
 

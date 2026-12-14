@@ -1,9 +1,14 @@
 import { browser } from "wxt/browser";
 import { useEffect, useState } from "preact/hooks";
-import { Brand, mountSettings, Row, SettingRow } from "@/components/settings";
+import { Brand, mountSettings, Row } from "@/components/settings";
+import { SettingRow } from "./setting-row";
 import { PAGES } from "@/components/pages";
 import { Button, Card, Switch, Title, cn } from "@/components/ui";
 import { DEFAULTS, saveSetting } from "@/lib/settings";
+
+browser.runtime.getPlatformInfo().then(({ os }) => {
+  document.body.dataset.os = os;
+});
 
 function General() {
   const [shortcut, setShortcut] = useState("");
@@ -59,39 +64,31 @@ mountSettings(({ settings }) => {
   const addon = page.addon;
   const off = addon && !settings[addon];
   return (
-    <div className="mx-auto grid max-w-[1100px] items-start gap-5 p-4 min-[720px]:grid-cols-[224px_1fr] min-[720px]:p-7">
-      <aside className="min-[720px]:sticky min-[720px]:top-7 min-[720px]:glass min-[720px]:rounded-[30px] min-[720px]:bg-night/25 min-[720px]:p-2">
-        <div className="mb-5 px-3 pt-3">
-          <Brand />
-        </div>
+    <div className="settings-surface grid grid-cols-1 h-[calc(100dvh-10px)] grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-[14px] p-2 min-[720px]:grid-cols-[218px_minmax(0,1fr)] min-[720px]:grid-rows-1 min-[720px]:gap-6">
+      <aside className="sidebar min-h-0 overflow-auto p-4">
+        <Brand />
         <nav
           aria-label="Settings"
-          className="flex gap-1 overflow-auto min-[720px]:flex-col"
+          className="mt-4 flex gap-1 overflow-auto font-nav font-medium min-[720px]:flex-col"
         >
-          {PAGES.map((item, i) => (
-            <div key={item.id}>
+          {PAGES.map(({ id, Icon, title, addon }, i) => (
+            <div key={id}>
               {i === 1 && (
-                <h2 className="mb-2 mt-6 hidden px-3 text-xs font-medium text-cream/60 min-[720px]:block">
+                <h2 className="mb-1 hidden px-1 py-1.5 text-cream/50 min-[720px]:block">
                   Add-ons
                 </h2>
               )}
               <a
-                href={"#" + item.id}
-                aria-current={item === page ? "page" : undefined}
+                href={"#" + id}
+                aria-current={id === page.id ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-2.5 whitespace-nowrap rounded-full px-3 py-3 text-[13px] font-medium transition",
-                  item === page
-                    ? "bg-cream/15 text-cream ring-1 ring-inset ring-cream/15"
-                    : "text-cream/90 hover:bg-cream/10",
+                  "flex h-9 items-center gap-2 whitespace-nowrap rounded-[10px] px-2.5 transition-colors",
+                  id === page.id ? "bg-cream/15" : "hover:bg-cream/10",
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className="[&_svg]:size-[18px]"
-                  dangerouslySetInnerHTML={{ __html: item.icon }}
-                />
-                {item.title}
-                {item.addon && !settings[item.addon] && (
+                <Icon size={20} aria-hidden="true" />
+                {title}
+                {addon && !settings[addon] && (
                   <span className="ml-auto text-xs opacity-65">Off</span>
                 )}
               </a>
@@ -99,36 +96,47 @@ mountSettings(({ settings }) => {
           ))}
         </nav>
       </aside>
-      <main key={page.id} className="min-w-0">
-        <div className="rounded-[32px]">
-          <header className="flex items-center justify-between gap-4 px-3 pb-7 pt-5">
-            <div>
-              <Title>{page.title}</Title>
-              <p className="mt-1.5 max-w-md text-cream/85">{page.desc}</p>
-            </div>
-            {addon && (
-              <Switch
-                aria-label={page.title}
-                className="scale-110"
-                checked={settings[addon]}
-                onCheckedChange={(v) => saveSetting(addon, v)}
-              />
-            )}
-          </header>
-          {page.fields.length > 0 && (
-            <Card>
-              {page.fields.map((field) => (
-                <SettingRow
-                  key={field.key}
-                  field={field}
-                  settings={settings}
-                  disabled={off}
-                />
-              ))}
-              {!addon && <General />}
-            </Card>
+      <main
+        key={page.id}
+        className="min-w-0 overflow-y-auto px-1 pb-4 pt-2 min-[720px]:pl-0 min-[720px]:pr-4 min-[720px]:pt-8"
+      >
+        <header className="mb-4 flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <Title>{page.title}</Title>
+            <p className="mt-1 pl-1 leading-[19px] text-cream/65">
+              {page.desc}
+            </p>
+          </div>
+          {addon && (
+            <Switch
+              aria-label={page.title}
+              checked={settings[addon]}
+              onCheckedChange={(v) => saveSetting(addon, v)}
+            />
           )}
-        </div>
+        </header>
+        {page.id === "weather" && !settings.calculator && (
+          <p className="mb-4">
+            Enable{" "}
+            <a className="underline" href="#calculator">
+              Calculator
+            </a>{" "}
+            to see weather results.
+          </p>
+        )}
+        {page.fields.length > 0 && (
+          <Card>
+            {page.fields.map((field) => (
+              <SettingRow
+                key={field.key}
+                field={field}
+                settings={settings}
+                disabled={field.key !== "calcHistory" && off}
+              />
+            ))}
+            {!addon && <General />}
+          </Card>
+        )}
         {page.examples && (
           <Card className="mt-4 py-6">
             <h2 className="mb-3 text-lg font-semibold tracking-tight">
@@ -145,6 +153,25 @@ mountSettings(({ settings }) => {
               ))}
             </div>
           </Card>
+        )}
+        {!addon && (
+          <p className="mt-4 px-1 text-xs text-cream/60">
+            <a
+              href="https://solar-icons.dev/icons"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Solar icons
+            </a>{" "}
+            by 480 Design ·{" "}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              CC BY 4.0
+            </a>
+          </p>
         )}
       </main>
     </div>
