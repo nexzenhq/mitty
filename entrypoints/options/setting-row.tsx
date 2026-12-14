@@ -1,6 +1,7 @@
+import { useState } from "preact/hooks";
+import { NumberField } from "@/components/ui/number-field";
 import { DEFAULTS, saveSetting, type Settings } from "@/lib/settings";
 import { GlobalIcon } from "@solar-icons/react/bold-duotone/global";
-import { TemperatureIcon } from "@solar-icons/react/bold-duotone/temperature";
 import type { Field } from "@/components/pages";
 import { Row, ToggleRow } from "@/components/settings";
 import { cn } from "@/components/ui";
@@ -19,10 +20,22 @@ function TemperatureLabel({
   value: Settings["weatherUnit"];
   label: string;
 }) {
-  const Icon = value === "auto" ? GlobalIcon : TemperatureIcon;
   return (
     <span className="inline-flex items-center gap-2">
-      <Icon size={18} aria-hidden="true" className="shrink-0 text-apricot" />
+      {value === "auto" ? (
+        <GlobalIcon
+          size={18}
+          aria-hidden="true"
+          className="shrink-0 text-apricot"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="inline-grid size-[18px] shrink-0 place-items-center text-xs font-semibold text-apricot"
+        >
+          {value === "c" ? "°C" : "°F"}
+        </span>
+      )}
       {label}
     </span>
   );
@@ -41,22 +54,10 @@ export function SettingRow({
     return <ToggleRow field={field} settings={settings} disabled={disabled} />;
   const input =
     field.type === "number" ? (
-      <input
-        aria-label={field.label}
-        disabled={disabled}
-        className="w-20 rounded-full border border-cream/15 bg-night/40 px-3 py-2 text-sm"
-        type="number"
-        min={field.min}
-        max={field.max}
+      <NumberSetting
+        field={field}
         value={settings[field.key]}
-        onChange={(e) => {
-          const input = e.currentTarget;
-          const n = Math.round(input.valueAsNumber);
-          const value =
-            n >= field.min && n <= field.max ? n : DEFAULTS[field.key];
-          input.value = String(value);
-          saveSetting(field.key, value);
-        }}
+        disabled={disabled}
       />
     ) : (
       <Select<Settings["weatherUnit"]>
@@ -92,5 +93,41 @@ export function SettingRow({
     >
       {input}
     </Row>
+  );
+}
+
+function NumberSetting({
+  field,
+  value,
+  disabled,
+}: {
+  field: Extract<Field, { type: "number" }>;
+  value: number;
+  disabled: boolean;
+}) {
+  // Keep partial edits local until blur or a completed step.
+  const [draft, setDraft] = useState<number | null>();
+  return (
+    <NumberField
+      label={field.label}
+      suffix="px"
+      className="w-32"
+      disabled={disabled}
+      min={field.min}
+      max={field.max}
+      smallStep={1}
+      allowOutOfRange
+      value={draft === undefined ? value : draft}
+      onValueChange={setDraft}
+      onValueCommitted={(next) => {
+        const rounded = Math.round(next ?? DEFAULTS[field.key]);
+        const saved =
+          rounded >= field.min && rounded <= field.max
+            ? rounded
+            : DEFAULTS[field.key];
+        setDraft(undefined);
+        if (saved !== value) saveSetting(field.key, saved);
+      }}
+    />
   );
 }

@@ -5,6 +5,7 @@ import { SettingRow } from "./setting-row";
 import { PAGES } from "@/components/pages";
 import { Button, Card, Switch, Title, cn } from "@/components/ui";
 import { DEFAULTS, saveSetting } from "@/lib/settings";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 browser.runtime.getPlatformInfo().then(({ os }) => {
   document.body.dataset.os = os;
@@ -96,65 +97,64 @@ mountSettings(({ settings }) => {
           ))}
         </nav>
       </aside>
-      <main
-        key={page.id}
-        className="min-w-0 overflow-y-auto px-1 pb-4 pt-2 min-[720px]:pl-0 min-[720px]:pr-4 min-[720px]:pt-8"
-      >
-        <header className="mb-4 flex items-center justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <Title>{page.title}</Title>
-            <p className="mt-1 pl-1 leading-[19px] text-cream/65">
-              {page.desc}
-            </p>
-          </div>
-          {addon && (
-            <Switch
-              aria-label={page.title}
-              checked={settings[addon]}
-              onCheckedChange={(v) => saveSetting(addon, v)}
-            />
-          )}
-        </header>
-        {page.id === "weather" && !settings.calculator && (
-          <p className="mb-4">
-            Enable{" "}
-            <a className="underline" href="#calculator">
-              Calculator
-            </a>{" "}
-            to see weather results.
-          </p>
-        )}
-        {page.fields.length > 0 && (
-          <Card>
-            {page.fields.map((field) => (
-              <SettingRow
-                key={field.key}
-                field={field}
-                settings={settings}
-                disabled={field.key !== "calcHistory" && off}
-              />
-            ))}
-            {!addon && <General />}
-          </Card>
-        )}
-        {page.examples && (
-          <Card className="mt-4 py-6">
-            <h2 className="mb-3 text-lg font-semibold tracking-tight">
-              Try in Mitty
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {page.examples.map((q) => (
-                <code
-                  key={q}
-                  className="rounded-full bg-cream/10 px-3 py-2 text-xs text-apricot"
-                >
-                  {q}
-                </code>
-              ))}
+      <ScrollArea key={page.id} className="-mr-2">
+        <main className="min-w-0 px-1 pb-4 pt-2 min-[720px]:pl-0 min-[720px]:pr-4 min-[720px]:pt-8">
+          <header className="mb-4 flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <Title>{page.title}</Title>
+              <p className="mt-1 pl-1 leading-[19px] text-cream/65">
+                {page.desc}
+              </p>
             </div>
-          </Card>
-        )}
-      </main>
+            {addon && (
+              <Switch
+                aria-label={page.title}
+                checked={settings[addon]}
+                onCheckedChange={(v) => saveSetting(addon, v)}
+              />
+            )}
+          </header>
+          {page.id === "weather" && !settings.calculator && (
+            <p className="mb-4">
+              Enable{" "}
+              <a className="underline" href="#calculator">
+                Calculator
+              </a>{" "}
+              to see weather results.
+            </p>
+          )}
+          {page.fields.length > 0 && (
+            <Card>
+              {page.fields.map((field) => (
+                <SettingRow
+                  key={field.key}
+                  field={field}
+                  settings={settings}
+                  disabled={field.key !== "calcHistory" && off}
+                />
+              ))}
+              {!addon && <General />}
+            </Card>
+          )}
+          {page.examples && (
+            <Card className="mt-4 py-6">
+              <h2 className="mb-3 text-lg font-semibold tracking-tight">
+                Try in Mitty
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {page.examples.map((q) => (
+                  <code
+                    key={q}
+                    className="rounded-full bg-cream/10 px-3 py-2 text-xs text-apricot"
+                  >
+                    {q}
+                  </code>
+                ))}
+              </div>
+            </Card>
+          )}
+        </main>
+      </ScrollArea>
     </div>
   );
 });
