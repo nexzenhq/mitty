@@ -1,4 +1,6 @@
 import { DEFAULTS, saveSetting, type Settings } from "@/lib/settings";
+import { GlobalIcon } from "@solar-icons/react/bold-duotone/global";
+import { TemperatureIcon } from "@solar-icons/react/bold-duotone/temperature";
 import type { Field } from "@/components/pages";
 import { Row, ToggleRow } from "@/components/settings";
 import { cn } from "@/components/ui";
@@ -9,6 +11,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+function TemperatureLabel({
+  value,
+  label,
+}: {
+  value: Settings["weatherUnit"];
+  label: string;
+}) {
+  const Icon = value === "auto" ? GlobalIcon : TemperatureIcon;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Icon size={18} aria-hidden="true" className="shrink-0 text-apricot" />
+      {label}
+    </span>
+  );
+}
+
 export function SettingRow({
   field,
   settings,
@@ -42,7 +61,12 @@ export function SettingRow({
     ) : (
       <Select<Settings["weatherUnit"]>
         disabled={disabled}
-        items={Object.fromEntries(field.options)}
+        items={Object.fromEntries(
+          field.options.map(([value, label]) => [
+            value,
+            <TemperatureLabel value={value} label={label} />,
+          ]),
+        )}
         value={settings[field.key]}
         onValueChange={(value) => {
           if (value !== null) saveSetting(field.key, value);
@@ -54,7 +78,7 @@ export function SettingRow({
         <SelectContent>
           {field.options.map(([value, label]) => (
             <SelectItem key={value} value={value}>
-              {label}
+              <TemperatureLabel value={value} label={label} />
             </SelectItem>
           ))}
         </SelectContent>

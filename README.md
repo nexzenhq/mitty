@@ -8,7 +8,7 @@ Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` c
 
 Click the Mitty toolbar icon to toggle **Open on new tab** or **Google suggestions**. Turning off **Open on new tab** keeps Chrome's normal new tab behavior.
 
-Choose **All settings**, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. General Settings includes Google Search Builder and suggestions. Calculator includes history, conversions and the rem size. Weather has its own temperature settings and requires Calculator. Bangs controls direct site searches. Settings sync with your Chrome profile.
+Choose the gear icon, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. General Settings includes Google Search Builder and suggestions. Calculator includes history, conversions and the rem size. Weather has its own temperature settings and requires Calculator. Bangs controls direct site searches. Settings sync with your Chrome profile.
 
 ## Google search builder
 

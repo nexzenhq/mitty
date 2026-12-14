@@ -31,8 +31,12 @@ export const VIEW_SVG: Record<string, string> = {
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="9.5" y="2" width="5" height="14" rx="2.5"/><circle cx="12" cy="20.25" r="2.5"/></svg>',
 };
 
-// Monotone glyphs for single commands, drawn in the row's text colour.
+// Command icons, using brand colours where appropriate.
 export const COMMAND_SVG: Record<string, string> = {
+  "action:settings": MITTY_SVG.replace(
+    'width="22" height="22"',
+    'width="18" height="18"',
+  ),
   // The Google Search Builder view keeps Google's own colours.
   "mode:google": GOOGLE_SVG.replace(
     'width="15" height="15"',

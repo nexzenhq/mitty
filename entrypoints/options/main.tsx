@@ -154,25 +154,6 @@ mountSettings(({ settings }) => {
             </div>
           </Card>
         )}
-        {!addon && (
-          <p className="mt-4 px-1 text-xs text-cream/60">
-            <a
-              href="https://solar-icons.dev/icons"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Solar icons
-            </a>{" "}
-            by 480 Design ·{" "}
-            <a
-              href="https://creativecommons.org/licenses/by/4.0/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              CC BY 4.0
-            </a>
-          </p>
-        )}
       </main>
     </div>
   );
