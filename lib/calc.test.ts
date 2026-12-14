@@ -131,13 +131,58 @@ test("standalone clock math supports optional zones and day rollover", () => {
   }
 });
 
+test("elapsed time can appear before and after the destination", () => {
+  const winter = Date.UTC(2026, 11, 14, 6);
+  const aliases = { home: "Dhaka", office: "Lisbon" };
+  for (const [query, equivalent] of [
+    ["3pm to lis + 3h", "3pm + 3h to lis"],
+    ["3pm bd to in + 3h", "6pm bd to India"],
+    ["3pm bd to lis - 30m", "2:30pm bd to lis"],
+    ["3pm + 2h to lis + 1h", "3pm + 3h to lis"],
+    ["3pm to lis + 1h 30m - 15m", "3pm + 1:15 to lis"],
+    ["3pm home in office+45s", "3pm home + 45s in office"],
+    ["11pm bd to New York + 3h", "11pm bd + 3h to New York"],
+  ] as const) {
+    const result = timeZoneQuery(query, winter, "12", aliases);
+    expect(result, query).not.toBeNull();
+    const { parts: _expression, ...expected } = timeZoneQuery(
+      equivalent,
+      winter,
+      "12",
+      aliases,
+    )!;
+    expect(result).toMatchObject(expected);
+  }
+  expect(timeZoneQuery("3pm bd to lis + 3 hr", winter)).toMatchObject({
+    parts: [{ text: "3:00 pm + 3 hr" }],
+    answer: "12:00 pm",
+  });
+  expect(
+    timeZoneQuery("3pm + 2h bd to lis + 1h - 30s", winter, "24"),
+  ).toMatchObject({
+    parts: [{ text: "15:00:00 + 2 hr + 1 hr - 30 s" }],
+    answer: "11:59:30",
+  });
+  expect(suggestTimeQueries("3pm bd to londn + 3h")).toEqual([
+    "3pm bd to London + 3h",
+  ]);
+  for (const query of [
+    "3pm to + 3h",
+    "3pm to lis + 1:60",
+    "3pm to lis + 3h junk",
+    "3 bdt to usd + 4",
+  ]) {
+    expect(timeZoneQuery(query, winter)).toBeNull();
+  }
+});
+
 test("time conversions apply elapsed hours and minutes before converting", () => {
   const winter = Date.UTC(2026, 11, 13, 12);
   for (const [query, source, answer] of [
-    ["3:24pm + 4:34 bdt to est", "7:58 pm", "8:58 am"],
-    ["3:24pm bdt + 4h to est", "7:24 pm", "8:24 am"],
-    ["3:24pm + 4 bdt to est", "7:24 pm", "8:24 am"],
-    ["12:10am-0:30 bdt to est", "11:40 pm", "12:40 pm"],
+    ["3:24pm + 4:34 bdt to est", "3:24 pm + 4 hr 34 min", "8:58 am"],
+    ["3:24pm bdt + 4h to est", "3:24 pm + 4 hr", "8:24 am"],
+    ["3:24pm + 4 bdt to est", "3:24 pm + 4 hr", "8:24 am"],
+    ["12:10am-0:30 bdt to est", "12:10 am - 0 hr 30 min", "12:40 pm"],
   ] as const) {
     expect(timeZoneQuery(query, winter)).toMatchObject({
       parts: [{ text: source }],

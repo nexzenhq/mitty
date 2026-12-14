@@ -464,7 +464,7 @@ function parseTimeMath(text: string) {
   }
   if (before && rest) return null;
   return {
-    source: before || rest,
+    place: before || rest,
     seconds,
     showSeconds,
     math: terms.join(" "),
@@ -505,35 +505,47 @@ export function timeZoneQuery(
   if (!time) return null;
 
   // The last "in" or "to" separates the optional destination.
-  const conversion = /^(.*) (?:in|to) ((?!.*[+-] *\d).+)$/i.exec(text);
+  // "3pm in Dhaka + 1h" still means standalone math in Dhaka.
+  const split = /^(.*) (in|to) (?![+-])(.+)$/i.exec(text);
+  const standalone =
+    split &&
+    split[1] === prefix[0] &&
+    split[2]?.toLowerCase() === "in" &&
+    /[+-] *\d/.test(split[3]!);
+  const conversion = standalone ? null : split;
   const expression = conversion?.[1] ?? text;
   const parsed = parseTimeMath(expression.slice(prefix[0].length).trim());
   if (!parsed || (!parsed.math && !conversion)) return null;
+  const destination = conversion ? parseTimeMath(conversion[3]!) : null;
+  if (conversion && !destination?.place) return null;
   // Keep an unfinished "to" and date expressions like "now + 2 mo" out of country lookup.
   if (
     !conversion &&
-    (/^to$/i.test(parsed.source) ||
-      (time === "now" && /^mo$/i.test(parsed.source)))
+    (/^to$/i.test(parsed.place) ||
+      (time === "now" && /^mo$/i.test(parsed.place)))
   )
     return null;
-  const from = resolve(parsed.source.replace(/^in /i, "") || "here");
+  const from = resolve(parsed.place.replace(/^in /i, "") || "here");
   if (!from) return null;
   const start =
     time === "now" ? now : instant(time[0], time[1], from.zone, now);
-  const at = start + parsed.seconds * 1000;
-  if (!conversion) {
+  const at = start + (parsed.seconds + (destination?.seconds ?? 0)) * 1000;
+  const showSeconds = parsed.showSeconds || destination?.showSeconds;
+  const textParts = [
+    clock(start, from.zone, format, showSeconds),
+    parsed.math,
+    destination?.math,
+  ];
+  const parts = [{ text: textParts.filter(Boolean).join(" ") }];
+  if (!destination) {
     return {
-      parts: [
-        {
-          text: `${clock(start, from.zone, format, parsed.showSeconds)} ${parsed.math}`,
-        },
-      ],
-      answer: clock(at, from.zone, format, parsed.showSeconds),
+      parts,
+      answer: clock(at, from.zone, format, showSeconds),
       label: from.name,
       words: dayWord(at, from.zone, start, from.zone),
     };
   }
-  const to = resolve(conversion[2]!);
+  const to = resolve(destination.place);
   if (!to) return null;
   const sourceDay = dayWord(at, from.zone, start, from.zone);
   const difference = offset(at, to.zone) - offset(at, from.zone);
@@ -543,8 +555,8 @@ export function timeZoneQuery(
     .filter(Boolean)
     .join(" ");
   return {
-    parts: [{ text: clock(at, from.zone, format, parsed.showSeconds) }],
-    answer: clock(at, to.zone, format, parsed.showSeconds),
+    parts,
+    answer: clock(at, to.zone, format, showSeconds),
     label: [
       from.name,
       sourceDay !== "Today" && sourceDay,
