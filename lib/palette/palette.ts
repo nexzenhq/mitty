@@ -301,16 +301,19 @@ export function startPalette() {
   }
 
   function appendCalcText(parent: HTMLElement, text: string) {
-    const time = /^(\d{1,2}:\d{2})(\s+)(am|pm)(?=\s|$)/.exec(text);
-    if (!time) {
+    if (!/^\d{1,2}:\d{2}/.test(text)) {
       parent.append(text);
       return;
     }
-    parent.append(
-      time[1]!,
-      el("span", "day-period", `${time[2]}${time[3]}`),
-      text.slice(time[0].length),
-    );
+    let start = 0;
+    for (const match of text.matchAll(/\s+(?:am|pm|hr|min|s)\b/g)) {
+      parent.append(
+        text.slice(start, match.index),
+        el("span", "day-period", match[0]),
+      );
+      start = match.index + match[0].length;
+    }
+    parent.append(text.slice(start));
   }
 
   // Raycast-style answer card: expression -> answer, each with a caption.

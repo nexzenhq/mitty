@@ -81,6 +81,81 @@ test("time zones convert a clock time between places", () => {
   expect(timeZoneQuery("screen time", winter)).toBeNull();
 });
 
+test("clock expressions label durations and show seconds only when used", () => {
+  for (const [duration, expression, answer] of [
+    ["1", "3:49 pm + 1 hr", "4:49 pm"],
+    ["1:05", "3:49 pm + 1 hr 5 min", "4:54 pm"],
+    ["30m", "3:49 pm + 30 min", "4:19 pm"],
+    ["1h 2m 3s", "3:49:00 pm + 1 hr 2 min 3 s", "4:51:03 pm"],
+    ["45s", "3:49:00 pm + 45 s", "3:49:45 pm"],
+  ] as const) {
+    expect(timeZoneQuery(`3:49pm + ${duration}`)).toMatchObject({
+      parts: [{ text: expression }],
+      answer,
+    });
+  }
+});
+
+test("standalone clock math supports optional zones and day rollover", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  for (const [query, answer, words] of [
+    ["3:24pm + 4", "7:24 pm", "Today"],
+    ["3:24pm + 4:34", "7:58 pm", "Today"],
+    ["3:24pm + 4h bdt", "7:24 pm", "Today"],
+    ["3:24pm in bdt + 4", "7:24 pm", "Today"],
+    ["15:24-30m", "2:54 pm", "Today"],
+    ["11pm + 3", "2:00 am", "Tomorrow"],
+    ["midnight - 30m bdt", "11:30 pm", "Yesterday"],
+    ["now + 45m bdt", "6:45 pm", "Today"],
+    ["noon + 4h30m - 15m", "4:15 pm", "Today"],
+  ] as const) {
+    expect(timeZoneQuery(query, winter)).toMatchObject({ answer, words });
+    expect(parseCurrency(query)).toBeNull();
+  }
+  expect(timeZoneQuery("15:24 + 4h", winter, "24")?.answer).toBe("19:24");
+  for (const query of [
+    "3pm",
+    "3pm +",
+    "3pm + 4:60",
+    "3pm + 4 usd",
+    "3pm + 4h -",
+  ]) {
+    expect(timeZoneQuery(query, winter)).toBeNull();
+  }
+});
+
+test("time conversions apply elapsed hours and minutes before converting", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  for (const [query, source, answer] of [
+    ["3:24pm + 4:34 bdt to est", "7:58 pm", "8:58 am"],
+    ["3:24pm bdt + 4h to est", "7:24 pm", "8:24 am"],
+    ["3:24pm + 4 bdt to est", "7:24 pm", "8:24 am"],
+    ["12:10am-0:30 bdt to est", "11:40 pm", "12:40 pm"],
+  ] as const) {
+    expect(timeZoneQuery(query, winter)).toMatchObject({
+      parts: [{ text: source }],
+      answer,
+    });
+    expect(parseCurrency(query)).toBeNull();
+  }
+  expect(timeZoneQuery("3:24pm + 4:60 bdt to est", winter)).toBeNull();
+});
+
+test("BDT distinguishes Bangladesh time from taka amounts", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  const query = "3:30 bdt to est";
+  expect(timeZoneQuery(query, winter)).toMatchObject({
+    label: "Dhaka · GMT+6",
+    answer: "4:30 pm",
+    words: "Eastern Time · Yesterday · GMT-5",
+  });
+  expect(parseCurrency(query)).toBeNull();
+  for (const amount of ["3 bdt", "3.30 bdt to usd", "3 bdt + 2 bdt"]) {
+    expect(timeZoneQuery(amount, winter)).toBeNull();
+    expect(parseCurrency(amount)).not.toBeNull();
+  }
+});
+
 test("time zone conversions accept time after place names", () => {
   const winter = Date.UTC(2026, 11, 13, 12);
   for (const query of [

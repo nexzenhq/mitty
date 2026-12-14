@@ -66,6 +66,7 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   bangalore: ["Asia/Kolkata", "Bangalore"],
   bangladesh: ["Asia/Dhaka", "Dhaka"],
   bd: ["Asia/Dhaka", "Dhaka"],
+  bdt: ["Asia/Dhaka", "Dhaka"],
   pakistan: ["Asia/Karachi", "Karachi"],
   lahore: ["Asia/Karachi", "Lahore"],
   islamabad: ["Asia/Karachi", "Islamabad"],
@@ -183,11 +184,17 @@ const gmt = (minutes: number) => {
   return `GMT${sign}${Math.floor(abs / 60)}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
 };
 
-const clock = (at: number, zone: string, format: Settings["timeFormat"]) =>
+const clock = (
+  at: number,
+  zone: string,
+  format: Settings["timeFormat"],
+  showSeconds = false,
+) =>
   new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
     hour: format === "12" ? "numeric" : "2-digit",
     minute: "2-digit",
+    second: showSeconds ? "2-digit" : undefined,
     hourCycle: format === "12" ? "h12" : "h23",
   })
     .format(at)
@@ -211,11 +218,9 @@ function dayWord(at: number, zone: string, ref: number, refZone: string) {
 }
 
 const TIME =
-  /^(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)|(\d{1,2}):(\d{2})|(noon|midnight|now))$/i;
+  /^(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)|(\d{1,2}):(\d{2})|(noon|midnight|now))(?=$|[ +-])/i;
 
-function parseClock(text: string): [number, number] | "now" | null {
-  const m = TIME.exec(text.trim());
-  if (!m) return null;
+function parseClock(m: RegExpExecArray): [number, number] | "now" | null {
   if (m[6]) {
     const word = m[6].toLowerCase();
     return word === "now" ? "now" : word === "noon" ? [12, 0] : [0, 0];
@@ -225,6 +230,44 @@ function parseClock(text: string): [number, number] | "now" | null {
   const ampm = m[3]?.toLowerCase();
   if (min > 59 || (ampm ? h < 1 || h > 12 : h > 23)) return null;
   return [ampm ? (h % 12) + (ampm === "pm" ? 12 : 0) : h, min];
+}
+
+// Bare numbers are hours. Consume each signed duration before reading a trailing zone.
+function parseTimeMath(text: string) {
+  const first = text.search(/[+-] *\d/);
+  let seconds = 0;
+  let showSeconds = false;
+  const terms: string[] = [];
+  const before = first < 0 ? text : text.slice(0, first).trim();
+  let rest = first < 0 ? "" : text.slice(first);
+  while (rest.startsWith("+") || rest.startsWith("-")) {
+    const sign = rest[0];
+    rest = rest.slice(1).trimStart();
+    const term =
+      /^(?:(\d{1,6}) *hr? *)?(?:(\d{1,6}) *m(?:in)? *)?(?:(\d{1,6}) *s)?(?=$|[ +-])/i.exec(
+        rest,
+      ) ?? /^(\d{1,6})(?::([0-5]\d)(?::([0-5]\d))?)?(?=$|[ +-])/.exec(rest);
+    if (!term?.[0]) return null;
+    const hr = Number(term[1] ?? 0);
+    const min = Number(term[2] ?? 0);
+    const sec = Number(term[3] ?? 0);
+    showSeconds ||= term[3] !== undefined;
+    seconds += (sign === "-" ? -1 : 1) * (hr * 3600 + min * 60 + sec);
+    const units = [
+      term[1] && `${hr} hr`,
+      term[2] && `${min} min`,
+      term[3] && `${sec} s`,
+    ].filter(Boolean);
+    terms.push(`${sign} ${units.join(" ")}`);
+    rest = rest.slice(term[0].length).trimStart();
+  }
+  if (before && rest) return null;
+  return {
+    source: before || rest,
+    seconds,
+    showSeconds,
+    math: terms.join(" "),
+  };
 }
 
 /** "time in dubai", "5pm ldn in sf", "17:30 in tokyo", "9am est to ist". */
@@ -248,17 +291,35 @@ export function timeZoneQuery(
         words: `${place.name} · ${gmt(offset(now, place.zone))}`,
       };
   }
-  // "<time> [place] in|to <place>": the clock first, then up to two places.
-  const m =
-    /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2}|noon|midnight|now)(?: (?:in )?(.+?))? (?:in|to) (.+)$/i.exec(
-      text,
-    );
-  if (!m) return null;
-  const time = parseClock(m[1]!);
-  const from = m[2] ? findZone(m[2]) : findZone("here");
-  const to = findZone(m[3]!);
-  if (!time || !from || !to) return null;
-  const at = time === "now" ? now : instant(time[0], time[1], from.zone, now);
+  const prefix = TIME.exec(text);
+  if (!prefix) return null;
+  const time = parseClock(prefix);
+  if (!time) return null;
+
+  // The last "in" or "to" separates the optional destination.
+  const conversion = /^(.*) (?:in|to) ((?!.*[+-] *\d).+)$/i.exec(text);
+  const expression = conversion?.[1] ?? text;
+  const parsed = parseTimeMath(expression.slice(prefix[0].length).trim());
+  if (!parsed || (!parsed.math && !conversion)) return null;
+  const from = findZone(parsed.source.replace(/^in /i, "") || "here");
+  if (!from) return null;
+  const start =
+    time === "now" ? now : instant(time[0], time[1], from.zone, now);
+  const at = start + parsed.seconds * 1000;
+  if (!conversion) {
+    return {
+      parts: [
+        {
+          text: `${clock(start, from.zone, format, parsed.showSeconds)} ${parsed.math}`,
+        },
+      ],
+      answer: clock(at, from.zone, format, parsed.showSeconds),
+      label: from.name,
+      words: dayWord(at, from.zone, start, from.zone),
+    };
+  }
+  const to = findZone(conversion[2]!);
+  if (!to) return null;
   const difference = offset(at, to.zone) - offset(at, from.zone);
   const hours = Math.floor(Math.abs(difference) / 60);
   const minutes = Math.abs(difference) % 60;
@@ -266,8 +327,8 @@ export function timeZoneQuery(
     .filter(Boolean)
     .join(" ");
   return {
-    parts: [{ text: clock(at, from.zone, format) }],
-    answer: clock(at, to.zone, format),
+    parts: [{ text: clock(at, from.zone, format, parsed.showSeconds) }],
+    answer: clock(at, to.zone, format, parsed.showSeconds),
     label: `${from.name} · ${gmt(offset(at, from.zone))}`,
     words: `${to.name} · ${dayWord(at, to.zone, at, from.zone)} · ${gmt(offset(at, to.zone))}`,
     timeDifference: difference
