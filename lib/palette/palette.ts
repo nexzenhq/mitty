@@ -13,7 +13,7 @@ import type {
   Weather,
 } from "../types";
 import { colorQuery } from "./color";
-import { dateQuery, timeZoneQuery } from "./time";
+import { dateQuery, suggestTimeQueries, timeZoneQuery } from "./time";
 import { describe, weatherPlace, weatherUnit } from "./weather";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
@@ -62,6 +62,7 @@ const KIND_LABEL: Record<Kind, string> = {
   operator: "Insert",
   calc: "",
   calcEntry: "",
+  timeCorrection: "Apply",
   weather: "",
 };
 
@@ -128,10 +129,16 @@ export function startPalette() {
     settings = s;
     if (host) refresh();
   });
-  onSettingsChange((s) => {
-    const timeFormatChanged = settings.timeFormat !== s.timeFormat;
+  onSettingsChange((s, changed) => {
     settings = s;
-    if (host && timeFormatChanged) refresh();
+    if (
+      host &&
+      changed.some((key) =>
+        ["timeFormat", "calcTime", "timeAliases", "calculator"].includes(key),
+      )
+    ) {
+      refresh();
+    }
   });
 
   // Set while the palette is open.
@@ -257,7 +264,9 @@ export function startPalette() {
       }
 
       const txt = el("span", "txt");
-      if (item.kind === "search") {
+      if (item.kind === "timeCorrection") {
+        txt.append(el("span", "sub", "Did you mean "), item.title, "?");
+      } else if (item.kind === "search") {
         txt.append(
           item.title,
           el(
@@ -582,7 +591,12 @@ export function startPalette() {
       ? { currency, answer: "" }
       : null;
     const sum = conversion ?? (calcOn ? answerFor(q, calcOpts) : null);
+    const canCorrect = !sum && calcOn && settings.calcTime;
+    const corrections = canCorrect
+      ? suggestTimeQueries(q, [], settings.timeAliases)
+      : [];
     const next: Item[] = [
+      ...corrections.map(correctionRow),
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),
     ];
@@ -594,7 +608,8 @@ export function startPalette() {
       q === lastQuery &&
       next.length === items.length &&
       next.every((r, i) => rowKey(r) === rowKey(items[i]));
-    if (same && !conversion) return paintSel();
+    // Changing a city shortcut can change the caption without changing the clock.
+    if (same && !sum) return paintSel();
     calc = sum;
     items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
@@ -645,7 +660,11 @@ export function startPalette() {
 
     const extra = await suggestions.catch(() => []);
     if (id !== seq || !host || !extra?.length) return;
-    mergeSuggestions(extra);
+    const fallback =
+      canCorrect && !corrections.length
+        ? suggestTimeQueries(q, extra, settings.timeAliases)
+        : [];
+    mergeSuggestions(extra, fallback);
   }
 
   // Math and units first, then times, dates and colors, as turned on.
@@ -653,7 +672,12 @@ export function startPalette() {
     return (
       calculate(q, opts) ??
       (settings.calcTime
-        ? timeZoneQuery(q, Date.now(), settings.timeFormat)
+        ? timeZoneQuery(
+            q,
+            Date.now(),
+            settings.timeFormat,
+            settings.timeAliases,
+          )
         : null) ??
       (settings.calcDates ? dateQuery(q) : null) ??
       (settings.calcColor ? colorQuery(q) : null)
@@ -688,17 +712,24 @@ export function startPalette() {
   const rowKey = (item: Item | undefined) =>
     `${item?.kind}|${item?.url || item?.title}`;
 
+  function correctionRow(title: string): Item {
+    return { kind: "timeCorrection", title, glyph: "✎" };
+  }
+
   // Suggestions go after your own results, before commands, so rows
   // above them don't move. The selected row stays selected.
-  function mergeSuggestions(suggested: string[]) {
+  function mergeSuggestions(suggested: string[], corrections: string[]) {
     const have = new Set(
       items
-        .filter((i) => i.kind === "search")
+        .filter((i) => i.kind === "search" || i.kind === "timeCorrection")
         .map((i) => i.title.toLowerCase()),
     );
-    const rows = suggested
-      .filter((t) => !have.has(t.toLowerCase()))
-      .map((t): Item => ({ kind: "search", title: t, suggest: true }));
+    const rows = corrections.map(correctionRow);
+    for (const title of corrections) have.add(title.toLowerCase());
+    for (const title of suggested) {
+      if (!have.has(title.toLowerCase()))
+        rows.push({ kind: "search", title, suggest: true });
+    }
     if (!rows.length) return;
     const keep = rowKey(items[sel]);
     // Commands can sit anywhere above (views, New Tab, learned picks); the

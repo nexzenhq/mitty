@@ -18,6 +18,11 @@ export interface PaletteAction {
 
 export function actionsFor(item: Item | undefined): PaletteAction[] {
   if (!item) return [];
+  if (item.kind === "timeCorrection") {
+    return [
+      { id: "edit", title: "Apply Correction", glyph: "✎", keys: "enter" },
+    ];
+  }
   if (item.kind === "calc") {
     if (!item.title) return []; // Still loading, or no rate available.
     return [

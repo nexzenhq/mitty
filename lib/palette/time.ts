@@ -2,6 +2,7 @@
 // "days until 25 dec", "35 days ago", "monday in 3 weeks". Everything comes
 // from Intl; nothing leaves the browser.
 
+import { cityCodes } from "./city-codes";
 import type { Calc } from "./calc";
 import type { Settings } from "../settings";
 
@@ -18,22 +19,29 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   "san francisco": ["America/Los_Angeles", "San Francisco"],
   la: ["America/Los_Angeles", "Los Angeles"],
   seattle: ["America/Los_Angeles", "Seattle"],
+  pacific: ["America/Los_Angeles", "Pacific Time"],
   pst: ["America/Los_Angeles", "Pacific Time"],
   pdt: ["America/Los_Angeles", "Pacific Time"],
   pt: ["America/Los_Angeles", "Pacific Time"],
+  us: ["America/New_York", "New York"],
+  usa: ["America/New_York", "New York"],
+  "united states": ["America/New_York", "New York"],
   nyc: ["America/New_York", "New York"],
   ny: ["America/New_York", "New York"],
   dc: ["America/New_York", "Washington, D.C."],
   washington: ["America/New_York", "Washington, D.C."],
   boston: ["America/New_York", "Boston"],
+  eastern: ["America/New_York", "Eastern Time"],
   est: ["America/New_York", "Eastern Time"],
   edt: ["America/New_York", "Eastern Time"],
   et: ["America/New_York", "Eastern Time"],
+  central: ["America/Chicago", "Central Time"],
   cst: ["America/Chicago", "Central Time"],
   cdt: ["America/Chicago", "Central Time"],
   ct: ["America/Chicago", "Central Time"],
   austin: ["America/Chicago", "Austin"],
   dallas: ["America/Chicago", "Dallas"],
+  mountain: ["America/Denver", "Mountain Time"],
   mst: ["America/Denver", "Mountain Time"],
   mdt: ["America/Denver", "Mountain Time"],
   mt: ["America/Denver", "Mountain Time"],
@@ -41,6 +49,8 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   gmt: ["UTC", "GMT"],
   cet: ["Europe/Paris", "Central European Time"],
   cest: ["Europe/Paris", "Central European Time"],
+  portugal: ["Europe/Lisbon", "Lisbon"],
+  prt: ["Europe/Lisbon", "Lisbon"],
   france: ["Europe/Paris", "Paris"],
   germany: ["Europe/Berlin", "Berlin"],
   spain: ["Europe/Madrid", "Madrid"],
@@ -58,6 +68,7 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   nigeria: ["Africa/Lagos", "Lagos"],
   kenya: ["Africa/Nairobi", "Nairobi"],
   "south africa": ["Africa/Johannesburg", "Johannesburg"],
+  in: ["Asia/Kolkata", "India"],
   india: ["Asia/Kolkata", "India"],
   ist: ["Asia/Kolkata", "India"],
   delhi: ["Asia/Kolkata", "Delhi"],
@@ -70,6 +81,10 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   pakistan: ["Asia/Karachi", "Karachi"],
   lahore: ["Asia/Karachi", "Lahore"],
   islamabad: ["Asia/Karachi", "Islamabad"],
+  kathmandu: ["Asia/Kathmandu", "Kathmandu"],
+  male: ["Indian/Maldives", "Malé"],
+  doha: ["Asia/Qatar", "Doha"],
+  "ho chi minh city": ["Asia/Ho_Chi_Minh", "Ho Chi Minh City"],
   nepal: ["Asia/Kathmandu", "Kathmandu"],
   "sri lanka": ["Asia/Colombo", "Colombo"],
   thailand: ["Asia/Bangkok", "Bangkok"],
@@ -104,36 +119,222 @@ const PLACES: Record<string, [zone: string, name: string]> = {
   "buenos aires": ["America/Argentina/Buenos_Aires", "Buenos Aires"],
 };
 
-let zoneNames: Map<string, string> | undefined;
+// Existing shortcuts win (e.g. PT is Pacific). For countries with multiple
+// zones, pick the capital's zone instead of relying on alphabetical order.
+const countryZones: Record<string, string> = {
+  ar: "America/Argentina/Buenos_Aires",
+  au: "Australia/Sydney",
+  br: "America/Sao_Paulo",
+  ca: "America/Toronto",
+  cd: "Africa/Kinshasa",
+  cl: "America/Santiago",
+  cn: "Asia/Shanghai",
+  cy: "Asia/Nicosia",
+  de: "Europe/Berlin",
+  ec: "America/Guayaquil",
+  es: "Europe/Madrid",
+  fm: "Pacific/Pohnpei",
+  gl: "America/Nuuk",
+  id: "Asia/Jakarta",
+  ki: "Pacific/Tarawa",
+  kz: "Asia/Almaty",
+  mh: "Pacific/Majuro",
+  mn: "Asia/Ulaanbaatar",
+  mx: "America/Mexico_City",
+  my: "Asia/Kuala_Lumpur",
+  pf: "Pacific/Tahiti",
+  pg: "Pacific/Port_Moresby",
+  ps: "Asia/Hebron",
+  ru: "Europe/Moscow",
+  ua: "Europe/Kyiv",
+  uz: "Asia/Tashkent",
+};
 
-/** A zone for a place name, or "here" for the local zone. */
-export function findZone(text: string) {
-  const key = text
+function countryZone(code: string) {
+  if (!/^[a-z]{2}$/.test(code)) return undefined;
+  if (countryZones[code]) return countryZones[code];
+  const zones = new Intl.Locale(`en-${code}`).getTimeZones?.();
+  return zones?.length === 1 ? zones[0] : undefined;
+}
+
+// Major cities without a dedicated IANA zone.
+const cities: Record<string, string[]> = {
+  "America/New_York": [
+    "Philadelphia",
+    "Pittsburgh",
+    "Atlanta",
+    "Miami",
+    "Orlando",
+    "Tampa",
+    "Charlotte",
+    "Raleigh",
+    "Baltimore",
+    "Cleveland",
+    "Columbus",
+    "Cincinnati",
+    "Buffalo",
+    "Brooklyn",
+    "Manhattan",
+    "Newark",
+    "Jacksonville",
+  ],
+  "America/Chicago": [
+    "Houston",
+    "San Antonio",
+    "Minneapolis",
+    "Kansas City",
+    "Nashville",
+    "Memphis",
+    "New Orleans",
+    "St Louis",
+    "Milwaukee",
+    "Oklahoma City",
+  ],
+  "America/Denver": ["Salt Lake City", "Albuquerque", "Boulder"],
+  "America/Los_Angeles": [
+    "San Diego",
+    "San Jose",
+    "Portland",
+    "Las Vegas",
+    "Sacramento",
+    "Oakland",
+    "Palo Alto",
+    "Mountain View",
+  ],
+  "America/Toronto": ["Montreal", "Ottawa", "Quebec City"],
+  "America/Edmonton": ["Calgary"],
+  "America/Sao_Paulo": ["Brasilia"],
+  "Europe/London": [
+    "Manchester",
+    "Birmingham",
+    "Liverpool",
+    "Leeds",
+    "Bristol",
+    "Glasgow",
+    "Edinburgh",
+    "Cardiff",
+    "Cambridge",
+    "Oxford",
+    "Belfast",
+  ],
+  "Europe/Lisbon": ["Porto", "Faro", "Coimbra"],
+  "Europe/Madrid": ["Barcelona", "Valencia", "Seville"],
+  "Europe/Paris": ["Lyon", "Nice", "Marseille"],
+  "Europe/Berlin": ["Munich", "Hamburg", "Frankfurt", "Cologne", "Dusseldorf"],
+  "Europe/Rome": ["Milan", "Venice", "Florence", "Naples"],
+  "Europe/Zurich": ["Geneva", "Bern"],
+  "Europe/Amsterdam": ["Rotterdam", "The Hague"],
+  "Asia/Dhaka": [
+    "Chittagong",
+    "Chattogram",
+    "Sylhet",
+    "Khulna",
+    "Rajshahi",
+    "Rangpur",
+    "Barisal",
+    "Cox's Bazar",
+  ],
+  "Asia/Kolkata": [
+    "Kolkata",
+    "Bengaluru",
+    "Chennai",
+    "Hyderabad",
+    "Ahmedabad",
+    "Pune",
+    "Jaipur",
+    "Kochi",
+    "Goa",
+  ],
+  "Asia/Shanghai": ["Guangzhou", "Chengdu", "Wuhan", "Hangzhou"],
+  "Asia/Tokyo": ["Osaka", "Kyoto", "Yokohama"],
+  "Asia/Dubai": ["Sharjah"],
+  "Asia/Riyadh": ["Jeddah", "Mecca"],
+  "Africa/Johannesburg": ["Cape Town", "Pretoria"],
+  "Africa/Lagos": ["Abuja"],
+  "Australia/Sydney": ["Canberra"],
+  "Pacific/Auckland": ["Wellington", "Christchurch"],
+};
+
+function placeKey(text: string) {
+  return text
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/[.,]/g, "")
     .trim()
     .replace(/\s+time$/, "");
+}
+
+for (const [zone, names] of Object.entries(cities)) {
+  for (const name of names) PLACES[placeKey(name)] ??= [zone, name];
+}
+
+let zoneNames: Map<string, string> | undefined;
+
+/** A zone for a place name, or "here" for the local zone. */
+export function findZone(text: string, aliases?: Settings["timeAliases"]) {
+  const input = placeKey(text);
+  const builtin = builtinZone(input);
+  if (builtin || !aliases || !Object.hasOwn(aliases, input)) return builtin;
+  return builtinZone(placeKey(aliases[input]!));
+}
+
+function builtinZone(input: string) {
+  const alias = Object.hasOwn(cityCodes, input) && cityCodes[input];
+  const key = alias ? placeKey(alias) : input;
   if (!key) return undefined;
   if (key === "here" || key === "local") {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return { zone, name: cityOf(zone) };
   }
-  const place = PLACES[key];
+  const place = Object.hasOwn(PLACES, key) && PLACES[key];
   if (place) return { zone: place[0], name: place[1] };
   if (!zoneNames) {
     zoneNames = new Map();
     for (const zone of Intl.supportedValuesOf("timeZone")) {
-      zoneNames.set(cityOf(zone).toLowerCase(), zone);
+      zoneNames.set(placeKey(cityOf(zone)), zone);
     }
   }
-  const zone = zoneNames.get(key);
+  const zone = key.includes("/")
+    ? Intl.supportedValuesOf("timeZone").find((id) => id.toLowerCase() === key)
+    : (zoneNames.get(key) ?? countryZone(key));
   return zone ? { zone, name: cityOf(zone) } : undefined;
 }
 
 const cityOf = (zone: string) =>
   zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
+
+export function timeAliasError(
+  code: string,
+  target: string,
+  aliases: Settings["timeAliases"],
+  editing?: string,
+) {
+  if (!/^[a-z][a-z0-9]*$/.test(code))
+    return "Start with a letter and use only letters and numbers.";
+  if (code !== editing && Object.hasOwn(aliases, code))
+    return "You already use this abbreviation.";
+  const existing = findZone(code);
+  if (existing) return `Already used for ${existing.name}.`;
+  if (
+    Object.hasOwn(UNITS, code) ||
+    /^(time|now|noon|midnight|am|pm|to|at|h|hr|m|min|s)$/.test(code)
+  )
+    return "This word is part of a time expression.";
+  if (!findZone(target))
+    return "Try a known city or time zone, like Dhaka or EST.";
+}
+
+export function timePlaces() {
+  return [
+    ...new Set([
+      ...Object.values(PLACES).map(([, name]) => name),
+      ...Intl.supportedValuesOf("timeZone").map(cityOf),
+    ]),
+  ]
+    .filter((name) => findZone(name))
+    .sort();
+}
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -275,14 +476,21 @@ export function timeZoneQuery(
   q: string,
   now = Date.now(),
   format: Settings["timeFormat"] = "12",
+  aliases?: Settings["timeAliases"],
+  onMissing?: (name: string) => void,
 ): Calc | null {
+  function resolve(name: string) {
+    const place = findZone(name, aliases);
+    if (!place) onMissing?.(name);
+    return place;
+  }
   const text = q.trim().replace(/\s+/g, " ");
   const current =
     /^(?:what(?:'s| is) the )?(?:current )?time (?:in|at) (.+)$/i.exec(text) ??
     /^(.+) time$/i.exec(text) ??
     /^now (?:in|at) (.+)$/i.exec(text);
   if (current) {
-    const place = findZone(current[1]!);
+    const place = resolve(current[1]!);
     if (place)
       return {
         parts: [{ text: `Time in ${place.name}` }],
@@ -301,7 +509,14 @@ export function timeZoneQuery(
   const expression = conversion?.[1] ?? text;
   const parsed = parseTimeMath(expression.slice(prefix[0].length).trim());
   if (!parsed || (!parsed.math && !conversion)) return null;
-  const from = findZone(parsed.source.replace(/^in /i, "") || "here");
+  // Keep an unfinished "to" and date expressions like "now + 2 mo" out of country lookup.
+  if (
+    !conversion &&
+    (/^to$/i.test(parsed.source) ||
+      (time === "now" && /^mo$/i.test(parsed.source)))
+  )
+    return null;
+  const from = resolve(parsed.source.replace(/^in /i, "") || "here");
   if (!from) return null;
   const start =
     time === "now" ? now : instant(time[0], time[1], from.zone, now);
@@ -318,8 +533,9 @@ export function timeZoneQuery(
       words: dayWord(at, from.zone, start, from.zone),
     };
   }
-  const to = findZone(conversion[2]!);
+  const to = resolve(conversion[2]!);
   if (!to) return null;
+  const sourceDay = dayWord(at, from.zone, start, from.zone);
   const difference = offset(at, to.zone) - offset(at, from.zone);
   const hours = Math.floor(Math.abs(difference) / 60);
   const minutes = Math.abs(difference) % 60;
@@ -329,12 +545,100 @@ export function timeZoneQuery(
   return {
     parts: [{ text: clock(at, from.zone, format, parsed.showSeconds) }],
     answer: clock(at, to.zone, format, parsed.showSeconds),
-    label: `${from.name} · ${gmt(offset(at, from.zone))}`,
-    words: `${to.name} · ${dayWord(at, to.zone, at, from.zone)} · ${gmt(offset(at, to.zone))}`,
+    label: [
+      from.name,
+      sourceDay !== "Today" && sourceDay,
+      gmt(offset(at, from.zone)),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    words: `${to.name} · ${dayWord(at, to.zone, start, from.zone)} · ${gmt(offset(at, to.zone))}`,
     timeDifference: difference
       ? `${duration} ${difference > 0 ? "ahead" : "behind"}`
       : "Same time",
   };
+}
+
+// Only explore one or two edits, including swapped adjacent letters.
+function withinEdits(a: string, b: string, limit: number): boolean {
+  if (Math.abs(a.length - b.length) > limit) return false;
+  if (!limit) return a === b;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (i === a.length || i === b.length) return true;
+  return (
+    withinEdits(a.slice(i + 1), b.slice(i + 1), limit - 1) ||
+    withinEdits(a.slice(i), b.slice(i + 1), limit - 1) ||
+    withinEdits(a.slice(i + 1), b.slice(i), limit - 1) ||
+    (a[i] === b[i + 1] &&
+      a[i + 1] === b[i] &&
+      withinEdits(a.slice(i + 2), b.slice(i + 2), limit - 1))
+  );
+}
+
+/** Prefer a unique local correction, then offer up to four in Google order. */
+export function suggestTimeQueries(
+  q: string,
+  suggestions: readonly string[] = [],
+  aliases?: Settings["timeAliases"],
+) {
+  const text = q.trim().replace(/\s+/g, " ");
+  let missing = "";
+  const exact = timeZoneQuery(text, undefined, undefined, aliases, (name) => {
+    missing = name;
+  });
+  if (exact || !missing || !zoneNames) return [];
+  const key = placeKey(missing);
+  const prefixOnly = key.length < 4;
+  if (
+    key.length < 2 ||
+    (prefixOnly && !suggestions.length) ||
+    key.length > 40 ||
+    !/^[a-z '-]+$/.test(key)
+  )
+    return [];
+  const candidates = [
+    ...new Set([...Object.keys(PLACES), ...zoneNames.keys()]),
+  ].filter((name) => name.length >= 4);
+  const maxEdits = prefixOnly ? 0 : key.length >= 8 ? 2 : 1;
+  let matches: string[] = [];
+  for (let limit = 1; limit <= maxEdits && !matches.length; limit++) {
+    matches = candidates.filter((name) => withinEdits(key, name, limit));
+  }
+
+  // Borrow only the place name. Google may change the clock or source zone.
+  if (matches.length !== 1) {
+    if (!suggestions.length) return [];
+    const pool = matches.length ? matches : candidates;
+    const ranked = new Set<string>();
+    for (const suggestion of suggestions) {
+      const phrase = ` ${placeKey(suggestion).replace(/\s+/g, " ")} `;
+      for (const name of pool) {
+        if (!phrase.includes(` ${name} `)) continue;
+        const sameStart = name.slice(0, 2) === key.slice(0, 2);
+        if (
+          name.startsWith(key) ||
+          (!prefixOnly &&
+            withinEdits(key, name, sameStart ? maxEdits + 1 : maxEdits))
+        ) {
+          ranked.add(name);
+        }
+      }
+    }
+    matches = [...ranked];
+  }
+  const corrections: string[] = [];
+  for (const match of matches) {
+    const name = match.replace(/(^|[ -])[a-z]/g, (part) => part.toUpperCase());
+    const corrected = text.replace(
+      missing,
+      name + (/ time$/i.test(missing) ? " time" : ""),
+    );
+    if (timeZoneQuery(corrected, undefined, undefined, aliases))
+      corrections.push(corrected);
+    if (corrections.length === 4) break;
+  }
+  return corrections;
 }
 
 // ---- dates ----

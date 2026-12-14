@@ -30,7 +30,9 @@ Type math or a conversion in plain language and the answer card appears above th
 - Units in arithmetic: `19m + 47%`, `5 ft + 3 in`, `45 + 34c`
 - Money per unit: `8 dollars/hour in gbp`
 
-- Time zones: `time in tokyo`, `5pm ldn in sf`, `9am est to ist`
+- In Settings → Calculator → Custom time abbreviations, map a shortcut like `home` to `Dhaka`. Try `time in home` or `3pm home to London`. Shortcuts sync with your extension settings and only apply to time queries.
+- City shortcuts work on either side of a conversion, e.g. `3pm us to dhk` or `3pm del to syd`. Use `dhk` or `dac` for Dhaka, `dub` for Dublin, and `dxb` for Dubai. See the [city code list](lib/palette/city-codes.ts).
+- Time zones: `time in tokyo`, `5pm ldn in sf`, `9am est to ist`, `2pm + 10h 24m bd to uk`. Country codes work in either position. `us` uses New York and `in` uses India. Existing shortcuts take priority, so use `pt` for Pacific Time and `prt` or `Portugal` for Lisbon. For a typo like `2:30pm to philadelpia`, click the suggested correction or press Enter on the suggestion to apply it. If local matching fails, the palette checks existing Google suggestions for a matching place when suggestions are enabled.
 - Dates: `days until 25 dec`, `35 days ago`, `monday in 3 weeks`, `next friday`, `145 mins to timespan`
 - Crypto: `5 btc in gbp`, `0.5 eth to usd`
 - Colors: `#ff8800`, `#f80 to hsl`, `rgb(255 136 0) to hex`

@@ -1,9 +1,16 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { calculate } from "./palette/calc";
+import { cityCodes } from "./palette/city-codes";
 import { colorQuery } from "./palette/color";
 import { convertCurrency, parseCurrency } from "./palette/currency";
-import { dateQuery, timeZoneQuery } from "./palette/time";
+import {
+  dateQuery,
+  findZone,
+  suggestTimeQueries,
+  timeAliasError,
+  timeZoneQuery,
+} from "./palette/time";
 
 const answer = (q: string) => calculate(q)?.answer ?? null;
 
@@ -139,6 +146,188 @@ test("time conversions apply elapsed hours and minutes before converting", () =>
     expect(parseCurrency(query)).toBeNull();
   }
   expect(timeZoneQuery("3:24pm + 4:60 bdt to est", winter)).toBeNull();
+});
+
+test("personal time abbreviations work in lookups, arithmetic and corrections", () => {
+  const aliases = { home: "Dhaka", work: "America/New_York", team: "PT" };
+  const winter = Date.UTC(2026, 11, 14, 6);
+  expect(timeZoneQuery("time in HOME", winter, "12", aliases)?.answer).toBe(
+    "12:00 pm",
+  );
+  expect(
+    timeZoneQuery("3pm work + 1h to home", winter, "24", aliases)?.answer,
+  ).toBe("03:00");
+  expect(timeZoneQuery("3pm team to home", winter, "12", aliases)?.answer).toBe(
+    "5:00 am",
+  );
+  expect(suggestTimeQueries("3pm home to londn", [], aliases)).toEqual([
+    "3pm home to London",
+  ]);
+  expect(
+    suggestTimeQueries("3pm home to pho", ["3pm est to phoenix"], aliases),
+  ).toEqual(["3pm home to Phoenix"]);
+  expect(timeZoneQuery("time in home", winter)).toBeNull();
+});
+
+test("custom time abbreviations cannot replace built-ins or reference unknown places", () => {
+  const aliases = { home: "London" };
+  for (const key of ["home", "pt", "dhk", "us", "now", "2pm", "a b", "wk"]) {
+    expect(timeAliasError(key, "Tokyo", aliases)).toBeDefined();
+  }
+  expect(timeAliasError("home", "Tokyo", aliases, "home")).toBeUndefined();
+  expect(timeAliasError("work", "unknown", aliases)).toBeDefined();
+  expect(findZone("pt", { pt: "London" })?.name).toBe("Pacific Time");
+});
+
+test("city codes resolve to known places and avoid currency codes", () => {
+  for (const [code, city] of Object.entries(cityCodes)) {
+    const place = findZone(city);
+    expect(place, city).toBeDefined();
+    expect(findZone(code), code).toEqual(place);
+    expect(parseCurrency(`1 ${code}`, { crypto: true }), code).toBeNull();
+  }
+});
+
+test("Dhaka shorthand works in both directions with seasonal offsets", () => {
+  const winter = Date.UTC(2026, 11, 14, 6);
+  const summer = Date.UTC(2026, 6, 14, 6);
+  expect(timeZoneQuery("3pm us to dhk", winter)).toMatchObject({
+    answer: "2:00 am",
+    words: "Dhaka · Tomorrow · GMT+6",
+  });
+  expect(timeZoneQuery("3pm us to dhk", summer)?.answer).toBe("1:00 am");
+  expect(timeZoneQuery("3pm DHK + 1h to LHR", winter)?.answer).toBe("10:00 am");
+  expect(timeZoneQuery("3pm dub to dxb", winter)?.answer).toBe("7:00 pm");
+});
+
+test("city aliases retain their names and follow regional daylight saving", () => {
+  const winter = Date.UTC(2026, 11, 14, 6);
+  const summer = Date.UTC(2026, 6, 14, 6);
+  const query = "2:30pm bd to philadelphia";
+  expect(timeZoneQuery(query, winter)).toMatchObject({
+    answer: "3:30 am",
+    words: "Philadelphia · Today · GMT-5",
+  });
+  expect(timeZoneQuery(query, summer)?.answer).toBe("4:30 am");
+  expect(timeZoneQuery("time in Porto", winter)?.words).toBe("Porto · GMT+0");
+});
+
+test("time corrections preserve the expression and require a valid result", () => {
+  for (const [query, corrected] of [
+    ["2:30pm to philadelpia", "2:30pm to Philadelphia"],
+    ["3pm + 4h bd to londn", "3pm + 4h bd to London"],
+    ["3pm dhka to uk", "3pm Dhaka to uk"],
+    ["time in berlni", "time in Berlin"],
+    ["los angelse time", "Los Angeles time"],
+  ] as const) {
+    expect(suggestTimeQueries(query)).toEqual([corrected]);
+    expect(suggestTimeQueries(corrected)).toEqual([]);
+  }
+  for (const query of [
+    "2pm to pt",
+    "3pm to xyz",
+    "philadelpia",
+    "3 bdt to usd",
+    "3pm dhka to londn",
+    "25pm to londn",
+  ]) {
+    expect(suggestTimeQueries(query)).toEqual([]);
+  }
+});
+
+test("Google can supply a missing city without rewriting the time query", () => {
+  const suggestions = [
+    "3pm uk to philadelphia",
+    "3pm ist to philadelphia time",
+  ];
+  const query = "3pm + 4h bd to philad";
+  expect(suggestTimeQueries(query)).toEqual([]);
+  expect(suggestTimeQueries(query, suggestions)).toEqual([
+    "3pm + 4h bd to Philadelphia",
+  ]);
+  expect(suggestTimeQueries("3pm philadlfia to uk", suggestions)).toEqual([
+    "3pm Philadelphia to uk",
+  ]);
+  expect(suggestTimeQueries("3pm to londn", suggestions)).toEqual([
+    "3pm to London",
+  ]);
+  expect(
+    suggestTimeQueries("3pm to phil", [...suggestions, "time in philippines"]),
+  ).toEqual(["3pm to Philadelphia", "3pm to Philippines"]);
+  expect(suggestTimeQueries("3pm to unknown", suggestions)).toEqual([]);
+  expect(suggestTimeQueries("3 bdt to usd", suggestions)).toEqual([]);
+});
+
+test("short prefixes use Google completions without overriding exact shortcuts", () => {
+  const phoenix = ["3pm est to phoenix", "3pm pst to phoenix time"];
+  expect(suggestTimeQueries("3pm to pho", phoenix)).toEqual(["3pm to Phoenix"]);
+  expect(suggestTimeQueries("3pm to lo", ["3pm to london"])).toEqual([
+    "3pm to London",
+  ]);
+  expect(
+    suggestTimeQueries("3pm to lo", ["3pm to london", "3pm to los angeles"]),
+  ).toEqual(["3pm to London", "3pm to Los Angeles"]);
+  expect(suggestTimeQueries("3pm to p", phoenix)).toEqual([]);
+  expect(suggestTimeQueries("3pm to rom")).toEqual([]);
+  expect(suggestTimeQueries("3pm to pt", ["3pm to porto"])).toEqual([]);
+});
+
+test("Google corrections keep first-seen order, deduplicate and cap at four", () => {
+  expect(
+    suggestTimeQueries("3pm to ind", [
+      "3pm to india time",
+      "3pm india time",
+      "3pm to indonesia time",
+      "3pm to india",
+    ]),
+  ).toEqual(["3pm to India", "3pm to Indonesia"]);
+  const cities = [
+    "San Jose",
+    "San Diego",
+    "San Antonio",
+    "San Francisco",
+    "San Juan",
+  ];
+  expect(
+    suggestTimeQueries(
+      "3pm to san",
+      cities.map((city) => `3pm to ${city}`),
+    ),
+  ).toEqual(cities.slice(0, 4).map((city) => `3pm to ${city}`));
+});
+
+test("country codes respect time shortcuts and date units", () => {
+  const winter = Date.UTC(2026, 11, 14, 6);
+  for (const [code, name] of [
+    ["us", "New York"],
+    ["in", "India"],
+    ["pt", "Pacific Time"],
+    ["PRT", "Lisbon"],
+    ["Portugal", "Lisbon"],
+    ["jp", "Tokyo"],
+  ] as const) {
+    expect(timeZoneQuery(`2pm bd to ${code}`, winter)?.words).toStartWith(
+      `${name} ·`,
+    );
+  }
+  expect(timeZoneQuery("2pm in to bd", winter)?.answer).toBe("2:30 pm");
+  expect(timeZoneQuery("2pm in uk", winter)?.words).toStartWith("London ·");
+  expect(timeZoneQuery("now + 2 mo", winter)).toBeNull();
+  expect(timeZoneQuery("2pm + 4 to", winter)).toBeNull();
+});
+
+test("both conversion labels use the original source date", () => {
+  const winter = Date.UTC(2026, 11, 14, 6);
+  expect(timeZoneQuery("2pm + 10h 24m bd to uk", winter)).toMatchObject({
+    label: "Dhaka · Tomorrow · GMT+6",
+    words: "London · Today · GMT+0",
+    answer: "6:24 pm",
+  });
+  expect(timeZoneQuery("1am - 2h uk to bd", winter)).toMatchObject({
+    label: "London · Yesterday · GMT+0",
+    words: "Dhaka · Today · GMT+6",
+    answer: "5:00 am",
+  });
 });
 
 test("BDT distinguishes Bangladesh time from taka amounts", () => {

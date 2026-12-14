@@ -1,6 +1,7 @@
 import { browser } from "wxt/browser";
 import { useEffect, useState } from "preact/hooks";
 import { Brand, mountSettings, Row } from "@/components/settings";
+import { TimeAliases } from "./time-aliases";
 import { SettingRow } from "./setting-row";
 import { PAGES } from "@/components/pages";
 import { Button, Card, Switch, Title, cn } from "@/components/ui";
@@ -135,6 +136,12 @@ mountSettings(({ settings }) => {
               ))}
               {!addon && <General />}
             </Card>
+          )}
+          {page.id === "calculator" && (
+            <TimeAliases
+              aliases={settings.timeAliases}
+              enabled={settings.calculator && settings.calcTime}
+            />
           )}
           {page.examples && (
             <Card className="mt-4 py-6">

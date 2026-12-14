@@ -18,6 +18,7 @@ export const DEFAULTS = {
   calcCurrency: true,
   calcCrypto: true,
   calcTime: true,
+  timeAliases: {} as Record<string, string>,
   timeFormat: "12" as "12" | "24",
   calcDates: true,
   calcColor: true,
@@ -54,11 +55,13 @@ export function saveSetting<K extends keyof Settings>(
 }
 
 /** Calls `fn` with fresh settings whenever any of them changes. */
-export function onSettingsChange(fn: (settings: Settings) => void) {
+export function onSettingsChange(
+  fn: (settings: Settings, changed: string[]) => void,
+) {
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" || !Object.keys(changes).some((k) => k in DEFAULTS))
       return;
     cache = undefined;
-    loadSettings().then(fn);
+    loadSettings().then((settings) => fn(settings, Object.keys(changes)));
   });
 }

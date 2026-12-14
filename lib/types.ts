@@ -16,6 +16,7 @@ export type Kind =
   | "calc"
   /** A saved answer in the "Calculator History" view. */
   | "calcEntry"
+  | "timeCorrection"
   /** The forecast card for "dhaka weather"; only the palette makes these. */
   | "weather";
 
