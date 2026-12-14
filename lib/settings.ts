@@ -18,6 +18,7 @@ export const DEFAULTS = {
   calcCurrency: true,
   calcCrypto: true,
   calcTime: true,
+  timeFormat: "12" as "12" | "24",
   calcDates: true,
   calcColor: true,
   calcWeather: true,

@@ -128,7 +128,11 @@ export function startPalette() {
     settings = s;
     if (host) refresh();
   });
-  onSettingsChange((s) => (settings = s));
+  onSettingsChange((s) => {
+    const timeFormatChanged = settings.timeFormat !== s.timeFormat;
+    settings = s;
+    if (host && timeFormatChanged) refresh();
+  });
 
   // Set while the palette is open.
   let host: HTMLElement | null = null;
@@ -628,7 +632,9 @@ export function startPalette() {
   function answerFor(q: string, opts: { units: boolean; remBase: number }) {
     return (
       calculate(q, opts) ??
-      (settings.calcTime ? timeZoneQuery(q) : null) ??
+      (settings.calcTime
+        ? timeZoneQuery(q, Date.now(), settings.timeFormat)
+        : null) ??
       (settings.calcDates ? dateQuery(q) : null) ??
       (settings.calcColor ? colorQuery(q) : null)
     );

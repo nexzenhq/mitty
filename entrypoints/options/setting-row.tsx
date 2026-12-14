@@ -13,13 +13,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-function TemperatureLabel({
+function SelectOptionLabel({
   value,
   label,
 }: {
-  value: Settings["weatherUnit"];
+  value: Settings["weatherUnit" | "timeFormat"];
   label: string;
 }) {
+  if (value === "12" || value === "24") return <>{label}</>;
   return (
     <span className="inline-flex items-center gap-2">
       {value === "auto" ? (
@@ -60,30 +61,11 @@ export function SettingRow({
         disabled={disabled}
       />
     ) : (
-      <Select<Settings["weatherUnit"]>
-        disabled={disabled}
-        items={Object.fromEntries(
-          field.options.map(([value, label]) => [
-            value,
-            <TemperatureLabel value={value} label={label} />,
-          ]),
-        )}
+      <SelectSetting
+        field={field}
         value={settings[field.key]}
-        onValueChange={(value) => {
-          if (value !== null) saveSetting(field.key, value);
-        }}
-      >
-        <SelectTrigger aria-label={field.label}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {field.options.map(([value, label]) => (
-            <SelectItem key={value} value={value}>
-              <TemperatureLabel value={value} label={label} />
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        disabled={disabled}
+      />
     );
   return (
     <Row
@@ -93,6 +75,43 @@ export function SettingRow({
     >
       {input}
     </Row>
+  );
+}
+
+function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
+  field,
+  value,
+  disabled,
+}: {
+  field: { key: K; label: string; options: [Settings[K], string][] };
+  value: Settings[K];
+  disabled: boolean;
+}) {
+  return (
+    <Select<Settings[K]>
+      disabled={disabled}
+      items={Object.fromEntries(
+        field.options.map(([value, label]) => [
+          value,
+          <SelectOptionLabel value={value} label={label} />,
+        ]),
+      )}
+      value={value}
+      onValueChange={(value) => {
+        if (value !== null) saveSetting(field.key, value);
+      }}
+    >
+      <SelectTrigger aria-label={field.label}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {field.options.map(([value, label]) => (
+          <SelectItem key={value} value={value}>
+            <SelectOptionLabel value={value} label={label} />
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

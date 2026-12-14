@@ -72,9 +72,24 @@ test("time zones convert a clock time between places", () => {
   const winter = Date.UTC(2026, 11, 13, 12);
   const sf = timeZoneQuery("5pm ldn in sf", winter);
   expect(sf?.words).toStartWith("San Francisco · Today · GMT-8");
-  expect(sf?.answer).toMatch(/^0?9:00/);
+  expect(sf?.answer).toBe("9:00 am");
+  expect(timeZoneQuery("lisbon time", winter)?.answer).toBe("12:00 pm");
+  expect(timeZoneQuery("lisbon time", Date.UTC(2026, 11, 13))?.answer).toBe(
+    "12:00 am",
+  );
   expect(timeZoneQuery("time in tokyo", winter)?.words).toBe("Tokyo · GMT+9");
   expect(timeZoneQuery("screen time", winter)).toBeNull();
+});
+
+test("24-hour time format applies to city times and conversions", () => {
+  const winter = Date.UTC(2026, 11, 13, 12);
+  expect(timeZoneQuery("lisbon time", winter, "24")?.answer).toBe("12:00");
+  expect(
+    timeZoneQuery("lisbon time", Date.UTC(2026, 11, 13), "24")?.answer,
+  ).toBe("00:00");
+  const sf = timeZoneQuery("5pm ldn in sf", winter, "24");
+  expect(sf?.answer).toBe("09:00");
+  expect(sf?.parts[0]).toEqual({ text: "17:00 London" });
 });
 
 test("dates count from the start of today", () => {

@@ -23,6 +23,13 @@ export type Field =
       label: string;
       desc?: string;
       options: [Settings["weatherUnit"], string][];
+    }
+  | {
+      type: "select";
+      key: "timeFormat";
+      label: string;
+      desc?: string;
+      options: [Settings["timeFormat"], string][];
     };
 
 interface Page {
@@ -96,6 +103,16 @@ export const PAGES: Page[] = [
         key: "calcTime",
         label: "Time zones",
         desc: "Times in other cities, and converting times between them.",
+      },
+      {
+        type: "select",
+        key: "timeFormat",
+        label: "Time format",
+        desc: "How times appear in time zone results.",
+        options: [
+          ["12", "12-hour (am/pm)"],
+          ["24", "24-hour"],
+        ],
       },
       {
         type: "toggle",

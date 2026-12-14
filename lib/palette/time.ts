@@ -3,6 +3,7 @@
 // from Intl; nothing leaves the browser.
 
 import type { Calc } from "./calc";
+import type { Settings } from "../settings";
 
 const DAY = 86_400_000;
 
@@ -181,12 +182,15 @@ const gmt = (minutes: number) => {
   return `GMT${sign}${Math.floor(abs / 60)}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
 };
 
-const clock = (at: number, zone: string) =>
-  new Intl.DateTimeFormat(undefined, {
+const clock = (at: number, zone: string, format: Settings["timeFormat"]) =>
+  new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
-    hour: "2-digit",
+    hour: format === "12" ? "numeric" : "2-digit",
     minute: "2-digit",
-  }).format(at);
+    hourCycle: format === "12" ? "h12" : "h23",
+  })
+    .format(at)
+    .toLowerCase();
 
 /** "Today", "Tomorrow", "Yesterday", or a weekday: `at` in `zone` versus
  * `ref` in `refZone`. */
@@ -223,7 +227,11 @@ function parseClock(text: string): [number, number] | "now" | null {
 }
 
 /** "time in dubai", "5pm ldn in sf", "17:30 in tokyo", "9am est to ist". */
-export function timeZoneQuery(q: string, now = Date.now()): Calc | null {
+export function timeZoneQuery(
+  q: string,
+  now = Date.now(),
+  format: Settings["timeFormat"] = "12",
+): Calc | null {
   const text = q.trim().replace(/\s+/g, " ");
   const current =
     /^(?:what(?:'s| is) the )?(?:current )?time (?:in|at) (.+)$/i.exec(text) ??
@@ -234,7 +242,7 @@ export function timeZoneQuery(q: string, now = Date.now()): Calc | null {
     if (!place) return null;
     return {
       parts: [{ text: `Time in ${place.name}` }],
-      answer: clock(now, place.zone),
+      answer: clock(now, place.zone, format),
       label: dayWord(now, place.zone, now, localZone()),
       words: `${place.name} · ${gmt(offset(now, place.zone))}`,
     };
@@ -252,11 +260,11 @@ export function timeZoneQuery(q: string, now = Date.now()): Calc | null {
   const at = time === "now" ? now : instant(time[0], time[1], from.zone, now);
   return {
     parts: [
-      { text: `${clock(at, from.zone)} ${from.name}` },
+      { text: `${clock(at, from.zone, format)} ${from.name}` },
       { op: "in" },
       { text: to.name },
     ],
-    answer: clock(at, to.zone),
+    answer: clock(at, to.zone, format),
     label: `${from.name} · ${gmt(offset(at, from.zone))}`,
     words: `${to.name} · ${dayWord(at, to.zone, at, from.zone)} · ${gmt(offset(at, to.zone))}`,
   };
