@@ -2,18 +2,26 @@
 // london", "tokyo temp", or just "weather" for where your clock says you are.
 
 const WORD = "(?:weather|forecast|temp|temperature)";
+const BARE = new RegExp(`^${WORD}$`, "i");
 const QUERY = new RegExp(
   `^(?:${WORD}(?: (?:in|at|for))? (.+)|(.+?) ${WORD})$`,
   "i",
 );
 
+let cachedLocalCity: string | undefined;
+
 /** The place a weather query asks about, or null. */
 export function weatherPlace(q: string): string | null {
   const text = q.trim().replace(/\s+/g, " ");
-  if (new RegExp(`^${WORD}$`, "i").test(text)) {
+  if (BARE.test(text)) {
     // Your time zone names a nearby city, e.g. Asia/Dhaka.
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
+    if (cachedLocalCity === undefined) {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      cachedLocalCity = zone
+        .slice(zone.lastIndexOf("/") + 1)
+        .replaceAll("_", " ");
+    }
+    return cachedLocalCity;
   }
   const m = QUERY.exec(text);
   const place = (m?.[1] ?? m?.[2])?.trim();
@@ -23,14 +31,18 @@ export function weatherPlace(q: string): string | null {
 // Countries that use Fahrenheit.
 const FAHRENHEIT = new Set(["US", "LR", "MM", "BS", "KY", "PW", "FM", "MH"]);
 
+let cachedAutoUnit: "c" | "f" | undefined;
+
 export function weatherUnit(setting: "auto" | "c" | "f"): "c" | "f" {
   if (setting !== "auto") return setting;
+  if (cachedAutoUnit) return cachedAutoUnit;
   try {
     const region = new Intl.Locale(navigator.language).maximize().region;
-    return region && FAHRENHEIT.has(region) ? "f" : "c";
+    cachedAutoUnit = region && FAHRENHEIT.has(region) ? "f" : "c";
   } catch {
-    return "c";
+    cachedAutoUnit = "c";
   }
+  return cachedAutoUnit;
 }
 
 /** Icon and words for a WMO weather code. */

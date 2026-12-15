@@ -31,6 +31,7 @@ export default defineBackground(() => {
   registerBangs();
   registerBookmarks();
   registerPopup();
+  void loadSettings();
 
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (command !== "toggle-panel") return;

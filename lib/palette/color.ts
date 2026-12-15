@@ -104,7 +104,11 @@ const NAMES: Record<Format, string> = { hex: "HEX", rgb: "RGB", hsl: "HSL" };
 
 /** A color, converted to the target format, or to hex (from hex, to RGB). */
 export function colorQuery(q: string): (Calc & { swatch: string }) | null {
-  const m = /^(.+?)(?:\s+(?:to|in|as)\s+(hex|rgba?|hsla?))?$/i.exec(q.trim());
+  const trimmed = q.trim();
+  const c = trimmed[0];
+  if (c !== "#" && c !== "r" && c !== "R" && c !== "h" && c !== "H")
+    return null;
+  const m = /^(.+?)(?:\s+(?:to|in|as)\s+(hex|rgba?|hsla?))?$/i.exec(trimmed);
   if (!m) return null;
   const parsed = parse(m[1]!.trim());
   if (!parsed) return null;

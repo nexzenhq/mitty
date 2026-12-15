@@ -284,7 +284,7 @@ function builtinZone(input: string) {
   const key = alias ? placeKey(alias) : input;
   if (!key) return undefined;
   if (key === "here" || key === "local") {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const zone = localZone();
     return { zone, name: cityOf(zone) };
   }
   const place = Object.hasOwn(PLACES, key) && PLACES[key];
@@ -336,28 +336,42 @@ export function timePlaces() {
     .sort();
 }
 
-const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+let cachedLocalZone: string | undefined;
+const localZone = () =>
+  (cachedLocalZone ??= Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+const wallFmt = new Map<string, Intl.DateTimeFormat>();
+const clockFmt = new Map<string, Intl.DateTimeFormat>();
+const weekdayFmt = new Map<string, Intl.DateTimeFormat>();
 
 /** Wall-clock fields of `at` in `zone`. */
 function wall(at: number, zone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-  }).formatToParts(at);
-  const get = (type: string) =>
-    Number(parts.find((p) => p.type === type)?.value);
-  return {
-    y: get("year"),
-    m: get("month") - 1,
-    d: get("day"),
-    h: get("hour"),
-    min: get("minute"),
-  };
+  let fmt = wallFmt.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+    });
+    wallFmt.set(zone, fmt);
+  }
+  let y = 0;
+  let m = 0;
+  let d = 0;
+  let h = 0;
+  let min = 0;
+  for (const p of fmt.formatToParts(at)) {
+    if (p.type === "year") y = Number(p.value);
+    else if (p.type === "month") m = Number(p.value) - 1;
+    else if (p.type === "day") d = Number(p.value);
+    else if (p.type === "hour") h = Number(p.value);
+    else if (p.type === "minute") min = Number(p.value);
+  }
+  return { y, m, d, h, min };
 }
 
 /** Minutes `zone` is ahead of UTC at `at`. */
@@ -390,16 +404,21 @@ const clock = (
   zone: string,
   format: Settings["timeFormat"],
   showSeconds = false,
-) =>
-  new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hour: format === "12" ? "numeric" : "2-digit",
-    minute: "2-digit",
-    second: showSeconds ? "2-digit" : undefined,
-    hourCycle: format === "12" ? "h12" : "h23",
-  })
-    .format(at)
-    .toLowerCase();
+) => {
+  const key = `${zone}|${format}|${showSeconds ? 1 : 0}`;
+  let fmt = clockFmt.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hour: format === "12" ? "numeric" : "2-digit",
+      minute: "2-digit",
+      second: showSeconds ? "2-digit" : undefined,
+      hourCycle: format === "12" ? "h12" : "h23",
+    });
+    clockFmt.set(key, fmt);
+  }
+  return fmt.format(at).toLowerCase();
+};
 
 /** "Today", "Tomorrow", "Yesterday", or a weekday: `at` in `zone` versus
  * `ref` in `refZone`. */
@@ -412,10 +431,15 @@ function dayWord(at: number, zone: string, ref: number, refZone: string) {
   if (diff === 0) return "Today";
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    weekday: "long",
-  }).format(at);
+  let fmt = weekdayFmt.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      weekday: "long",
+    });
+    weekdayFmt.set(zone, fmt);
+  }
+  return fmt.format(at);
 }
 
 const TIME =
@@ -548,7 +572,9 @@ export function timeZoneQuery(
   const to = resolve(destination.place);
   if (!to) return null;
   const sourceDay = dayWord(at, from.zone, start, from.zone);
-  const difference = offset(at, to.zone) - offset(at, from.zone);
+  const fromOffset = offset(at, from.zone);
+  const toOffset = offset(at, to.zone);
+  const difference = toOffset - fromOffset;
   const hours = Math.floor(Math.abs(difference) / 60);
   const minutes = Math.abs(difference) % 60;
   const duration = [hours && `${hours}h`, minutes && `${minutes}m`]
@@ -560,11 +586,11 @@ export function timeZoneQuery(
     label: [
       from.name,
       sourceDay !== "Today" && sourceDay,
-      gmt(offset(at, from.zone)),
+      gmt(fromOffset),
     ]
       .filter(Boolean)
       .join(" · "),
-    words: `${to.name} · ${dayWord(at, to.zone, start, from.zone)} · ${gmt(offset(at, to.zone))}`,
+    words: `${to.name} · ${dayWord(at, to.zone, start, from.zone)} · ${gmt(toOffset)}`,
     timeDifference: difference
       ? `${duration} ${difference > 0 ? "ahead" : "behind"}`
       : "Same time",
@@ -751,27 +777,44 @@ function next(mon: number, day: number, today: Date) {
   return d < today ? new Date(today.getFullYear() + 1, mon, day) : d;
 }
 
-const dateText = (d: Date, today: Date) =>
-  d.toLocaleDateString(undefined, {
+let dateFmtSameYear: Intl.DateTimeFormat | undefined;
+let dateFmtWithYear: Intl.DateTimeFormat | undefined;
+let relFmt: Intl.RelativeTimeFormat | undefined;
+
+const dateText = (d: Date, today: Date) => {
+  if (d.getFullYear() === today.getFullYear()) {
+    dateFmtSameYear ??= new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    return dateFmtSameYear.format(d);
+  }
+  dateFmtWithYear ??= new Intl.DateTimeFormat(undefined, {
     weekday: "short",
     day: "numeric",
     month: "short",
-    year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    year: "numeric",
   });
+  return dateFmtWithYear.format(d);
+};
 
 const relative = (d: Date, today: Date) => {
   const days = Math.round((d.getTime() - today.getTime()) / DAY);
-  return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(
-    days,
-    "day",
-  );
+  relFmt ??= new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  return relFmt.format(days, "day");
 };
+
+const DATE_HINT =
+  /\d|\b(?:today|tomorrow|yesterday|next|last|this|days|weeks|months|hours)\b/;
 
 /** "days until 25 dec", "35 days ago", "in 2 weeks", "monday in 3 weeks",
  * "next friday", "tomorrow + 10 days", "weeks since 1 jan". */
-export function dateQuery(q: string, now = new Date()): Calc | null {
-  const today = startOf(now);
+export function dateQuery(q: string, now?: Date): Calc | null {
   const t = q.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!t || !DATE_HINT.test(t)) return null;
+  const current = now ?? new Date();
+  const today = startOf(current);
   const result = (date: Date): Calc => ({
     parts: [{ text: q.trim() }],
     answer: dateText(date, today),
@@ -788,7 +831,7 @@ export function dateQuery(q: string, now = new Date()): Calc | null {
     if (!date) return null;
     const unit = count[1]!;
     // Hours count from now; the rest from the start of today.
-    const ms = date.getTime() - (unit === "hours" ? now : today).getTime();
+    const ms = date.getTime() - (unit === "hours" ? current : today).getTime();
     const n = (/since|after|from/.test(count[2]!) ? -ms : ms) / DAY;
     const value =
       unit === "weeks"

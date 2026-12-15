@@ -1,6 +1,7 @@
 import { CRYPTO } from "../crypto";
 import type { CurrencyRate } from "../types";
 import { evaluateQuery, parseQuery, unitSuffix } from "./calc";
+import { findUnit } from "./units";
 
 const symbols: Record<string, string> = {
   $: "USD",
@@ -118,10 +119,16 @@ function currencyAliases(currencies: Set<string>) {
 
 function currencyCode(input: string) {
   if (Object.hasOwn(symbols, input)) return symbols[input];
-  codes ??= new Set(Intl.supportedValuesOf("currency"));
-  const code = input.toUpperCase();
-  if (codes.has(code)) return code;
+  if (input.length === 3) {
+    codes ??= new Set(Intl.supportedValuesOf("currency"));
+    const code = input.toUpperCase();
+    if (codes.has(code)) return code;
+  }
   if (!/^\p{L}/u.test(input) || input.length < 3) return;
+  // Avoid building the ~300-currency Intl alias table on physical unit probes.
+  // "pound"/"pounds" is the only unit alias that overlaps with a currency name.
+  if (!aliases && findUnit(input) && !/^pounds?$/i.test(input)) return;
+  codes ??= new Set(Intl.supportedValuesOf("currency"));
   aliases ??= currencyAliases(codes);
   return aliases.get(normalizeName(input));
 }

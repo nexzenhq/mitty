@@ -2,7 +2,7 @@
 
 import { browser } from "wxt/browser";
 import type { Context, Item } from "../types";
-import { loadSettings } from "../settings";
+import { cachedSettings, loadSettings } from "../settings";
 import { openSettings } from "./settingsWindow";
 import { looseMatches } from "./ranking";
 
@@ -141,7 +141,7 @@ async function extensionCommands(): Promise<Item[]> {
 
 export async function findCommands(text: string, all = false): Promise<Item[]> {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const settings = await loadSettings();
+  const settings = cachedSettings() ?? (await loadSettings());
   const views = VIEWS.filter((v) => {
     const addon = VIEW_ADDON[v.id ?? ""];
     return !addon || settings[addon];

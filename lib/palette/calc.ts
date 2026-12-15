@@ -52,9 +52,10 @@ export interface Rates {
   factors?: Map<string, number>;
 }
 
-class CalcError extends Error {}
+class CalcError {}
+const CALC_ERROR = new CalcError();
 const fail = (): never => {
-  throw new CalcError();
+  throw CALC_ERROR;
 };
 
 function dimsOf(u: UnitPart[]): Dims {
@@ -614,8 +615,11 @@ export interface Query {
   currencies: Set<string>;
 }
 
+const CALC_HINT = /[\d+−*×·/÷^()%!√$£€৳₹¥π]|\b(?:pi|e|tau)\b/i;
+
 /** Parses a query without evaluating it; null if it isn't calculator input. */
 export function parseQuery(q: string, opts: CalcOptions): Query | null {
+  if (!CALC_HINT.test(q)) return null;
   let normalized = q;
   for (const [re, to] of PHRASES) normalized = normalized.replace(re, to);
   // Set inside the callback, which TypeScript can't see through.
@@ -736,15 +740,22 @@ export function unitSuffix(u: UnitPart[], n: number, skipMoney = false) {
 
 const plain = (n: number) => String(Number(n.toPrecision(12)));
 
+const numberFmt = new Map<number, Intl.NumberFormat>();
+
 /** A number with a unit: grouped, at least 7 significant digits. */
 export function formatNumber(n: number) {
   const digits = Math.min(
     21,
     Math.max(7, Math.floor(Math.log10(Math.abs(n) || 1)) + 1),
   );
-  return new Intl.NumberFormat("en-US", {
-    maximumSignificantDigits: digits,
-  }).format(n);
+  let fmt = numberFmt.get(digits);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", {
+      maximumSignificantDigits: digits,
+    });
+    numberFmt.set(digits, fmt);
+  }
+  return fmt.format(n);
 }
 
 function labelFor(ops: Set<string>) {

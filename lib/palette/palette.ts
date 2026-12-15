@@ -598,8 +598,16 @@ export function startPalette() {
     const conversion: Conversion | null = currency
       ? { currency, answer: "" }
       : null;
-    const sum = conversion ?? (calcOn ? answerFor(q, calcOpts) : null);
-    const canCorrect = !sum && calcOn && settings.calcTime;
+    let missingTimePlace = "";
+    const sum =
+      conversion ??
+      (calcOn
+        ? answerFor(q, calcOpts, (name) => {
+            missingTimePlace = name;
+          })
+        : null);
+    const canCorrect =
+      !sum && calcOn && settings.calcTime && !!missingTimePlace;
     const corrections = canCorrect
       ? suggestTimeQueries(q, [], settings.timeAliases)
       : [];
@@ -674,7 +682,11 @@ export function startPalette() {
   }
 
   // Math and units first, then times, dates and colors, as turned on.
-  function answerFor(q: string, opts: { units: boolean; remBase: number }) {
+  function answerFor(
+    q: string,
+    opts: { units: boolean; remBase: number },
+    onMissingTime?: (name: string) => void,
+  ) {
     return (
       calculate(q, opts) ??
       (settings.calcTime
@@ -683,6 +695,7 @@ export function startPalette() {
             Date.now(),
             settings.timeFormat,
             settings.timeAliases,
+            onMissingTime,
           )
         : null) ??
       (settings.calcDates ? dateQuery(q) : null) ??
