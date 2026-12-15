@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "wxt";
@@ -5,8 +6,36 @@ import { currencyFlag } from "./lib/palette/currency";
 
 // Icons come from public/icon-<size>.png and the version from package.json.
 export default defineConfig({
+  vite: () => ({
+    plugins: [tailwindcss()],
+    resolve: {
+      alias: {
+        "react-dom": "preact/compat",
+        react: "preact/compat",
+      },
+    },
+  }),
   hooks: {
     "build:publicAssets"(_, files) {
+      const solar = dirname(
+        fileURLToPath(import.meta.resolve("@solar-icons/react/package.json")),
+      );
+      files.push(
+        {
+          absoluteSrc: fileURLToPath(
+            import.meta.resolve("@fontsource/lexend/LICENSE"),
+          ),
+          relativeDest: "licenses/lexend.txt",
+        },
+        {
+          absoluteSrc: join(solar, "LICENSE"),
+          relativeDest: "licenses/solar-react.txt",
+        },
+        {
+          absoluteSrc: join(solar, "LICENSE-THIRD-PARTY"),
+          relativeDest: "licenses/solar-icons.txt",
+        },
+      );
       const license = fileURLToPath(import.meta.resolve("flag-icons/LICENSE"));
       files.push({ absoluteSrc: license, relativeDest: "flags/LICENSE.txt" });
       const flags = new Set(

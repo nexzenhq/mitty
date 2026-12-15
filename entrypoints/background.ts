@@ -1,4 +1,5 @@
 import { browser, type Browser } from "wxt/browser";
+import { openSettings } from "@/lib/background/settingsWindow";
 import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
@@ -12,9 +13,10 @@ import {
   openPopup,
   originWindowId,
   registerPopup,
-  resizePopup,
 } from "@/lib/background/popup";
 import { recordCalc } from "@/lib/background/calcHistory";
+import { loadSettings } from "@/lib/settings";
+import { weather } from "@/lib/background/weather";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
 import type { Context, Message } from "@/lib/types";
@@ -29,6 +31,7 @@ export default defineBackground(() => {
   registerBangs();
   registerBookmarks();
   registerPopup();
+  void loadSettings();
 
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (command !== "toggle-panel") return;
@@ -53,6 +56,8 @@ export default defineBackground(() => {
       return;
     }
 
+    if (!(await loadSettings()).openOnNewTab) return;
+
     const siblings = await browser.tabs.query({ windowId: newTab.windowId });
     const [prev] = siblings
       .filter((t) => t.id !== newTab.id)
@@ -71,6 +76,12 @@ export default defineBackground(() => {
         ? { windowId: sender.tab.windowId, tabId: sender.tab.id ?? null }
         : { windowId: originWindowId(), tabId: null };
       switch (msg.type) {
+        case "openSettings":
+          openSettings().then(
+            () => reply(true),
+            () => reply(false),
+          );
+          return true;
         case "query":
           (msg.scope ? scopedQuery(msg.q, msg.scope) : query(msg.q)).then(
             reply,
@@ -88,8 +99,13 @@ export default defineBackground(() => {
             () => reply(false),
           );
           return true;
+        case "weather":
+          weather(msg.place, msg.unit).then(reply, () => reply(null));
+          return true;
         case "calcUsed":
-          recordCalc(msg.entry);
+          loadSettings().then((s) => {
+            if (s.calcHistory) recordCalc(msg.entry);
+          });
           return;
         case "saveDraft":
           saveDraft(msg.draft).catch(() => {});
@@ -107,9 +123,6 @@ export default defineBackground(() => {
           return;
         case "close":
           closePopup();
-          return;
-        case "resize":
-          resizePopup(msg.height);
           return;
       }
     },

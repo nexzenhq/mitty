@@ -10,7 +10,11 @@ import type {
   Kind,
   Message,
   Scope,
+  Weather,
 } from "../types";
+import { colorQuery } from "./color";
+import { dateQuery, suggestTimeQueries, timeZoneQuery } from "./time";
+import { describe, weatherPlace, weatherUnit } from "./weather";
 import { actionsFor, type PaletteAction } from "./actions";
 import { calculate, type Calc } from "./calc";
 import {
@@ -30,6 +34,12 @@ import {
 } from "./icons";
 import { toneSpans } from "../background/operators";
 import { matchRanges } from "../background/ranking";
+import {
+  DEFAULTS,
+  loadSettings,
+  onSettingsChange,
+  type Settings,
+} from "../settings";
 import { keyLabels, keyMatches } from "./keys";
 import CSS from "./style.css?inline";
 
@@ -52,6 +62,8 @@ const KIND_LABEL: Record<Kind, string> = {
   operator: "Insert",
   calc: "",
   calcEntry: "",
+  timeCorrection: "Apply",
+  weather: "",
 };
 
 const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
@@ -94,6 +106,9 @@ function send(
   msg: Extract<Message, { type: "currencyRate" }>,
 ): Promise<CurrencyRate | null>;
 function send(msg: { type: "draft" }): Promise<Draft | null>;
+function send(
+  msg: Extract<Message, { type: "weather" }>,
+): Promise<Weather | null>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
   return browser.runtime.sendMessage(msg);
@@ -108,8 +123,27 @@ export function startPalette() {
 
   const IS_WINDOW = location.pathname.endsWith("/panel.html");
 
+  // Defaults until storage answers; the first results are redrawn then.
+  let settings: Settings = DEFAULTS;
+  loadSettings().then((s) => {
+    settings = s;
+    if (host) refresh();
+  });
+  onSettingsChange((s, changed) => {
+    settings = s;
+    if (
+      host &&
+      changed.some((key) =>
+        ["timeFormat", "calcTime", "timeAliases", "calculator"].includes(key),
+      )
+    ) {
+      refresh();
+    }
+  });
+
   // Set while the palette is open.
   let host: HTMLElement | null = null;
+  let editingEvents: AbortController | undefined;
   let input!: HTMLInputElement;
   // Coloured copy of the input's text, drawn under it in the Google view.
   let hl!: HTMLDivElement;
@@ -125,7 +159,9 @@ export function startPalette() {
   let again = false; // input changed while busy
   let lastQuery = "";
   // The calculator card's contents (items[0]).
-  let calc: Calc | Conversion | null = null;
+  let calc: (Calc & { swatch?: string }) | Conversion | null = null;
+  // The forecast card's contents (items[0]) and its open tab.
+  let forecast: { data: Weather; tab: "today" | "week" } | null = null;
   let pendingTarget: { to: string; timer: number } | undefined;
   // An answer on its way into Calculator History; see scheduleSave().
   let pendingSave: { entry: Omit<CalcEntry, "at">; timer: number } | undefined;
@@ -194,6 +230,7 @@ export function startPalette() {
       if (item.tone) li.dataset.tone = item.tone;
       if (item.group) li.dataset.group = item.group;
       if (item.kind === "calc" && calc) calcCard(li, calc);
+      else if (item.kind === "weather" && forecast) weatherCard(li, forecast);
       else row(li, item);
       li.addEventListener("click", () => {
         if (menu) return closeMenu();
@@ -209,6 +246,7 @@ export function startPalette() {
     function row(li: HTMLLIElement, item: Item) {
       const view = item.id ? VIEW_SVG[item.id] : undefined;
       const ico = el("span", view ? "ico view" : "ico");
+      if (item.id === "action:settings") ico.classList.add("mitty");
       if (item.kind === "tab") ico.classList.add("open");
       const svg = view ?? (item.id ? COMMAND_SVG[item.id] : undefined);
       if (svg) ico.innerHTML = svg;
@@ -227,7 +265,9 @@ export function startPalette() {
       }
 
       const txt = el("span", "txt");
-      if (item.kind === "search") {
+      if (item.kind === "timeCorrection") {
+        txt.append(el("span", "sub", "Did you mean "), item.title, "?");
+      } else if (item.kind === "search") {
         txt.append(
           item.title,
           el(
@@ -270,11 +310,39 @@ export function startPalette() {
     return caption;
   }
 
+  function appendCalcText(parent: HTMLElement, text: string) {
+    if (/^\d{1,2}:\d{2}/.test(text)) {
+      let start = 0;
+      for (const match of text.matchAll(/\s+(?:am|pm|hr|min|s)\b/g)) {
+        parent.append(
+          text.slice(start, match.index),
+          el("span", "day-period", match[0]),
+        );
+        start = match.index + match[0].length;
+      }
+      parent.append(text.slice(start));
+      return;
+    }
+    let start = 0;
+    for (const match of text.matchAll(/(\s*)°(?=[CF]\b)/g)) {
+      parent.append(
+        text.slice(start, match.index),
+        el("span", match[1] ? "deg" : "deg flush", "°"),
+      );
+      start = match.index + match[0].length;
+    }
+    parent.append(text.slice(start));
+  }
+
   // Raycast-style answer card: expression -> answer, each with a caption.
-  function calcCard(li: HTMLLIElement, c: Calc | Conversion) {
+  function calcCard(
+    li: HTMLLIElement,
+    c: (Calc & { swatch?: string }) | Conversion,
+  ) {
     const expr = el("div", "expr");
     const arrow = el("span", "to", "→");
-    const answer = el("div", "answer", c.answer);
+    const answer = el("div", "answer");
+    appendCalcText(answer, c.answer);
     let left: HTMLSpanElement;
     let right: HTMLSpanElement;
     if ("currency" in c) {
@@ -286,7 +354,7 @@ export function startPalette() {
       right = dest ? currencyCaption(dest) : el("span", "cap", "Currency");
       if (c.result?.date) {
         const date = el("span", "rate-date", rateDate(c.result.date));
-        date.title = `Frankfurter · ${c.result.date}`;
+        date.title = `Coinbase · Fetched ${c.result.date} UTC`;
         arrow.append(date);
       }
       if (!c.answer) {
@@ -296,15 +364,24 @@ export function startPalette() {
       }
     } else {
       left = el("span", "cap", c.label);
+      if (c.timeDifference)
+        arrow.append(el("span", "time-difference", c.timeDifference));
       right = el("span", "cap", c.words || c.answer);
-      for (const t of c.tokens) {
-        if ("num" in t) expr.append(t.text);
+      for (const t of c.parts) {
+        if ("text" in t) appendCalcText(expr, t.text);
         else {
           const paren = t.op === "(" || t.op === ")";
           expr.append(
             el("span", paren ? "op paren" : "op", PRETTY_OP[t.op] ?? t.op),
           );
         }
+      }
+    }
+    if ("swatch" in c && c.swatch) {
+      for (const value of [expr, answer]) {
+        const swatch = el("span", "swatch");
+        swatch.style.background = c.swatch;
+        value.prepend(swatch);
       }
     }
     const side = (value: Node, caption: Node) => {
@@ -315,6 +392,87 @@ export function startPalette() {
     const card = el("div", "currency" in c ? "card conversion" : "card");
     card.append(side(expr, left), arrow, side(answer, right));
     li.append(el("div", "label", "Calculator"), card);
+  }
+
+  // Raycast-style forecast: now on the left, then the next hours or days.
+  function weatherCard(
+    li: HTMLLIElement,
+    f: { data: Weather; tab: "today" | "week" },
+  ) {
+    const { data } = f;
+    const head = el("div", "label");
+    head.append(el("span", null, "Weather Forecast"));
+    for (const [tab, name] of [
+      ["today", "Today"],
+      ["week", "This Week"],
+    ] as const) {
+      const button = el("button", f.tab === tab ? "tab on" : "tab", name);
+      button.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setForecastTab(tab);
+      });
+      head.append(button);
+    }
+    const [icon, cond] = describe(data.now.code, data.now.day);
+    const now = el("div", "now");
+    const temp = el("div", "temp", `${data.now.temp}°`);
+    temp.append(el("span", "icon", icon));
+    now.append(
+      temp,
+      el("div", "place", data.place),
+      el("div", "cond", cond),
+      el("div", "hl", `H: ${data.high}° L: ${data.low}°`),
+    );
+    const cols = el("div", "cols");
+    const col = (label: string, code: number, day: boolean, temp: string) => {
+      const c = el("div", "col");
+      c.append(
+        el("div", "when", label),
+        el("div", "icon", describe(code, day)[0]),
+        el("div", "deg", temp),
+      );
+      cols.append(c);
+    };
+    if (f.tab === "today") {
+      col("Now", data.now.code, data.now.day, `${data.now.temp}°`);
+      for (const h of data.hours) col(h.label, h.code, h.day, `${h.temp}°`);
+    } else {
+      for (const d of data.days)
+        col(d.label, d.code, true, `${d.high}° ${d.low}°`);
+    }
+    const card = el("div", "card");
+    card.append(now, cols);
+    li.append(head, card);
+  }
+
+  function setForecastTab(tab: "today" | "week") {
+    if (!forecast) return;
+    forecast.tab = tab;
+    const li = list.querySelector<HTMLLIElement>('li[data-kind="weather"]');
+    if (!li) return;
+    li.replaceChildren();
+    weatherCard(li, forecast);
+  }
+
+  // Shown once the forecast arrives, so a query that only looks like
+  // weather ("temp agency") never flashes an empty card.
+  async function loadWeather(id: number, place: string) {
+    await new Promise((done) => setTimeout(done, 300));
+    if (id !== seq || !host) return;
+    const unit = weatherUnit(settings.weatherUnit);
+    const data = await send({ type: "weather", place, unit }).catch(() => null);
+    if (id !== seq || !host || !data) return;
+    const [, cond] = describe(data.now.code, data.now.day);
+    forecast = { data, tab: forecast?.tab ?? "today" };
+    const item: Item = {
+      kind: "weather",
+      title: data.place,
+      sub: `${data.now.temp}${data.unit} ${cond} in ${data.place}`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`weather ${data.place}`)}`,
+    };
+    items = [item, ...items.filter((i) => i.kind !== "weather")];
+    sel = 0;
+    render();
   }
 
   function renderFoot() {
@@ -410,7 +568,14 @@ export function startPalette() {
     const id = ++seq;
     const q = input.value;
     // Local results render at once; Google suggestions merge in after.
-    const currency = scope ? null : parseCurrency(q);
+    const calcOn = !scope && settings.calculator;
+    const calcOpts = {
+      units: settings.calcUnits,
+      remBase: settings.remBase,
+      crypto: settings.calcCrypto,
+    };
+    const currency =
+      calcOn && settings.calcCurrency ? parseCurrency(q, calcOpts) : null;
     const conversionRequest = currency
       ? convertCurrency(currency, (from, to) =>
           send({ type: "currencyRate", from, to }),
@@ -433,8 +598,21 @@ export function startPalette() {
     const conversion: Conversion | null = currency
       ? { currency, answer: "" }
       : null;
-    const sum = conversion ?? (scope ? null : calculate(q));
+    let missingTimePlace = "";
+    const sum =
+      conversion ??
+      (calcOn
+        ? answerFor(q, calcOpts, (name) => {
+            missingTimePlace = name;
+          })
+        : null);
+    const canCorrect =
+      !sum && calcOn && settings.calcTime && !!missingTimePlace;
+    const corrections = canCorrect
+      ? suggestTimeQueries(q, [], settings.timeAliases)
+      : [];
     const next: Item[] = [
+      ...corrections.map(correctionRow),
       ...(sum ? [{ kind: "calc" as const, title: sum.answer }] : []),
       ...(res || []),
     ];
@@ -446,17 +624,20 @@ export function startPalette() {
       q === lastQuery &&
       next.length === items.length &&
       next.every((r, i) => rowKey(r) === rowKey(items[i]));
-    if (same && !conversion) return paintSel();
+    // Changing a city shortcut can change the caption without changing the clock.
+    if (same && !sum) return paintSel();
     calc = sum;
     items = next;
     sel = Math.min(sel, Math.max(items.length - 1, 0));
     if (q !== lastQuery) sel = 0;
     lastQuery = q;
     render();
-    if (IS_WINDOW) fitWindow();
     if (sum && !conversion) {
       scheduleSave({ expr: q.trim(), answer: sum.answer, kind: "math" });
     }
+    const place =
+      !sum && calcOn && settings.calcWeather ? weatherPlace(q) : null;
+    if (place) loadWeather(id, place);
 
     if (conversion && conversionRequest) {
       const { from, to, math } = conversion.currency;
@@ -469,7 +650,6 @@ export function startPalette() {
       li.replaceChildren();
       calcCard(li, conversion);
       renderFoot();
-      if (IS_WINDOW) fitWindow();
       if (conversion.answer) {
         scheduleSave({
           expr: q.trim(),
@@ -494,7 +674,33 @@ export function startPalette() {
 
     const extra = await suggestions.catch(() => []);
     if (id !== seq || !host || !extra?.length) return;
-    mergeSuggestions(extra);
+    const fallback =
+      canCorrect && !corrections.length
+        ? suggestTimeQueries(q, extra, settings.timeAliases)
+        : [];
+    mergeSuggestions(extra, fallback);
+  }
+
+  // Math and units first, then times, dates and colors, as turned on.
+  function answerFor(
+    q: string,
+    opts: { units: boolean; remBase: number },
+    onMissingTime?: (name: string) => void,
+  ) {
+    return (
+      calculate(q, opts) ??
+      (settings.calcTime
+        ? timeZoneQuery(
+            q,
+            Date.now(),
+            settings.timeFormat,
+            settings.timeAliases,
+            onMissingTime,
+          )
+        : null) ??
+      (settings.calcDates ? dateQuery(q) : null) ??
+      (settings.calcColor ? colorQuery(q) : null)
+    );
   }
 
   // Calculator History keeps answers that were copied or stayed on screen
@@ -525,17 +731,24 @@ export function startPalette() {
   const rowKey = (item: Item | undefined) =>
     `${item?.kind}|${item?.url || item?.title}`;
 
+  function correctionRow(title: string): Item {
+    return { kind: "timeCorrection", title, glyph: "✎" };
+  }
+
   // Suggestions go after your own results, before commands, so rows
   // above them don't move. The selected row stays selected.
-  function mergeSuggestions(suggested: string[]) {
+  function mergeSuggestions(suggested: string[], corrections: string[]) {
     const have = new Set(
       items
-        .filter((i) => i.kind === "search")
+        .filter((i) => i.kind === "search" || i.kind === "timeCorrection")
         .map((i) => i.title.toLowerCase()),
     );
-    const rows = suggested
-      .filter((t) => !have.has(t.toLowerCase()))
-      .map((t): Item => ({ kind: "search", title: t, suggest: true }));
+    const rows = corrections.map(correctionRow);
+    for (const title of corrections) have.add(title.toLowerCase());
+    for (const title of suggested) {
+      if (!have.has(title.toLowerCase()))
+        rows.push({ kind: "search", title, suggest: true });
+    }
     if (!rows.length) return;
     const keep = rowKey(items[sel]);
     // Commands can sit anywhere above (views, New Tab, learned picks); the
@@ -548,15 +761,6 @@ export function startPalette() {
       0,
     );
     render();
-    if (IS_WINDOW) fitWindow();
-  }
-
-  function fitWindow() {
-    requestAnimationFrame(() => {
-      const chromeH = window.outerHeight - window.innerHeight;
-      const h = Math.ceil(panel.offsetHeight);
-      send({ type: "resize", height: h + chromeH });
-    });
   }
 
   // ---- Cmd+K action menu ----
@@ -713,7 +917,6 @@ export function startPalette() {
         list.children[at]?.remove();
         sel = Math.min(sel, Math.max(items.length - 1, 0));
         paintSel();
-        if (IS_WINDOW) fitWindow();
       }
       await send({ type: "act", item, action: action.id });
       refresh();
@@ -782,8 +985,20 @@ export function startPalette() {
   }
 
   function onKey(e: KeyboardEvent) {
-    if (!host) return;
-    e.stopPropagation();
+    if (!host || e.target !== host) return;
+    e.stopImmediatePropagation();
+
+    // A selection always takes priority over the Mac Ctrl+X row action.
+    const field = menu?.input ?? input;
+    if (keyMatches("ctrl+x", e) && field.selectionStart !== field.selectionEnd)
+      return;
+
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+      e.preventDefault();
+      send({ type: "openSettings" });
+      close();
+      return;
+    }
 
     // Cmd+Enter: always search the typed text, whatever row is selected.
     if (e.metaKey && !e.shiftKey && !e.altKey && e.key === "Enter") {
@@ -816,6 +1031,11 @@ export function startPalette() {
       !e.ctrlKey
     ) {
       e.preventDefault();
+      // On the forecast, Tab flips between Today and This Week.
+      if (items[sel]?.kind === "weather" && forecast) {
+        setForecastTab(forecast.tab === "today" ? "week" : "today");
+        return;
+      }
       const isHint = (i: Item | undefined) =>
         i?.kind === "bangHint" || i?.kind === "operator";
       const hint = isHint(items[sel]) ? items[sel] : items.find(isHint);
@@ -851,7 +1071,12 @@ export function startPalette() {
 
     // Esc clears a sum first; the next Esc closes as usual.
     // Checks the input too: the card lingers until the cleared query returns.
-    if (e.key === "Escape" && input.value && items[0]?.kind === "calc") {
+    const card = items[0]?.kind;
+    if (
+      e.key === "Escape" &&
+      input.value &&
+      (card === "calc" || card === "weather")
+    ) {
       e.preventDefault();
       input.value = "";
       refresh();
@@ -951,7 +1176,21 @@ export function startPalette() {
     // No debounce: a query takes ~10ms, and refresh() never runs two at
     // once, so keystrokes during one collapse into a single follow-up.
     input.addEventListener("input", refresh);
-    root.addEventListener("keydown", (e) => onKey(e as KeyboardEvent));
+    // Editors can cancel shortcuts and clipboard events during document
+    // capture. Stop them one level earlier, leaving Chrome's defaults intact.
+    editingEvents = new AbortController();
+    const capture = { capture: true, signal: editingEvents.signal };
+    window.addEventListener("keydown", onKey, capture);
+    for (const type of ["copy", "cut", "paste", "beforeinput"]) {
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.target === host) event.stopImmediatePropagation();
+        },
+        capture,
+      );
+    }
+    root.addEventListener("input", (e) => e.stopPropagation());
     root.addEventListener("keyup", (e) => e.stopPropagation());
     root.addEventListener("keypress", (e) => e.stopPropagation());
 
@@ -988,6 +1227,7 @@ export function startPalette() {
       selectionEnd ?? q.length,
     ];
     send({ type: "saveDraft", draft: { q, scope, sel, range } });
+    editingEvents?.abort();
     host.remove();
     host = null;
     menu = null;

@@ -55,10 +55,20 @@ export function matches(
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
-// Does some word in t start with w?
-function hasWordStart(t: string, w: string): boolean {
-  for (let i = t.indexOf(w); i !== -1; i = t.indexOf(w, i + 1)) {
-    if (i === 0 || !WORD_CHAR.test(t[i - 1] ?? "")) return true;
+function isWordChar(text: string, index: number): boolean {
+  const c = text.charCodeAt(index);
+  if (c < 128) {
+    return (
+      (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || (c >= 65 && c <= 90)
+    );
+  }
+  return WORD_CHAR.test(text[index]!);
+}
+
+// Does some word in t start with w, given the first occurrence at `from`?
+function hasWordStartFrom(t: string, w: string, from: number): boolean {
+  for (let i = from; i !== -1; i = t.indexOf(w, i + 1)) {
+    if (i === 0 || !isWordChar(t, i - 1)) return true;
   }
   return false;
 }
@@ -71,11 +81,22 @@ export function textScore(
 ): number {
   let total = 0;
   for (const w of words) {
-    if (host.startsWith(w)) total += 4;
-    else if (t.startsWith(w)) total += 3.5;
-    else if (hasWordStart(t, w)) total += 2.5;
-    else if (host.includes(w)) total += 2;
-    else if (t.includes(w)) total += 1;
+    const hi = host.indexOf(w);
+    if (hi === 0) {
+      total += 4;
+      continue;
+    }
+    const ti = t.indexOf(w);
+    if (ti === 0) {
+      total += 3.5;
+      continue;
+    }
+    if (ti > 0 && hasWordStartFrom(t, w, ti)) {
+      total += 2.5;
+      continue;
+    }
+    if (hi > 0) total += 2;
+    else if (ti > 0) total += 1;
     else if (u.includes(w)) total += 0.3;
     else {
       // Typo tier: only when the word has no exact match. It scores like
@@ -276,7 +297,7 @@ export function matchRanges(words: string[], text: string): [number, number][] {
     let at = -1;
     for (let i = hay.indexOf(w); i !== -1; i = hay.indexOf(w, i + 1)) {
       if (at === -1) at = i;
-      if (i === 0 || !WORD_CHAR.test(hay[i - 1] ?? "")) {
+      if (i === 0 || !isWordChar(hay, i - 1)) {
         at = i;
         break;
       }

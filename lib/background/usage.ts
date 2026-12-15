@@ -125,6 +125,7 @@ export function usageKey(item: Item): string | null {
   // The typed-query row: picking it teaches "just search for this".
   if (item.kind === "search") return "search";
   if (item.kind === "bang" || item.kind === "bangHint") return null;
+  if (item.kind === "weather") return null;
   return item.url ? `url:${item.url}` : null;
 }
 

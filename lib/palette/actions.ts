@@ -16,8 +16,17 @@ export interface PaletteAction {
   stay?: boolean;
 }
 
+// Ctrl+X is native Cut on Windows and Linux. Keep destructive actions
+// available through the menu there.
+const removeKeys = navigator.platform.startsWith("Mac") ? "ctrl+x" : "";
+
 export function actionsFor(item: Item | undefined): PaletteAction[] {
   if (!item) return [];
+  if (item.kind === "timeCorrection") {
+    return [
+      { id: "edit", title: "Apply Correction", glyph: "✎", keys: "enter" },
+    ];
+  }
   if (item.kind === "calc") {
     if (!item.title) return []; // Still loading, or no rate available.
     return [
@@ -27,6 +36,18 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         glyph: "⎘",
         keys: "enter",
         text: item.title,
+      },
+    ];
+  }
+  if (item.kind === "weather") {
+    return [
+      { id: "open", title: "Open Forecast", glyph: "☁", keys: "enter" },
+      {
+        id: "copy",
+        title: "Copy Weather",
+        glyph: "⎘",
+        keys: "shift+meta+c",
+        text: item.sub,
       },
     ];
   }
@@ -46,12 +67,17 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         keys: "shift+meta+c",
         text: item.title,
       },
-      { id: "edit", title: "Edit in Calculator", glyph: "✎", keys: "meta+e" },
+      {
+        id: "edit",
+        title: "Edit in Calculator",
+        glyph: "✎",
+        keys: "shift+meta+e",
+      },
       {
         id: "remove-calc",
         title: "Delete Entry",
         glyph: "✕",
-        keys: "ctrl+x",
+        keys: removeKeys,
         stay: true,
       },
       {
@@ -196,7 +222,7 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         id: "close-tab",
         title: "Close Tab",
         glyph: "✕",
-        keys: "ctrl+x",
+        keys: removeKeys,
         stay: true,
       },
     );
@@ -206,7 +232,7 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
       id: "remove-history",
       title: "Remove from History",
       glyph: "✕",
-      keys: "ctrl+x",
+      keys: removeKeys,
       stay: true,
     });
   }

@@ -2,6 +2,8 @@
 
 import { browser } from "wxt/browser";
 import type { Context, Item } from "../types";
+import { cachedSettings, loadSettings } from "../settings";
+import { openSettings } from "./settingsWindow";
 import { looseMatches } from "./ranking";
 
 /**
@@ -57,6 +59,12 @@ const PAGES: Item[] = (
 const ACTIONS: Item[] = (
   [
     ["new-tab-page", "Chrome default New Tab", "⊞", "newtab page google ntp"],
+    [
+      "settings",
+      "Mitty Settings",
+      "⚙",
+      "preferences options addons extensions",
+    ],
     ["new-window", "New window", "▢", ""],
     ["new-incognito", "New incognito window", "◒", "private"],
     ["reopen-closed", "Reopen closed tab", "↶", "undo restore"],
@@ -108,6 +116,13 @@ const VIEWS: Item[] = (
   label: "Open",
 }));
 
+/** Views that belong to an add-on, hidden while it is off. */
+const VIEW_ADDON: Record<string, "bangs" | "searchBuilder" | "calcHistory"> = {
+  "mode:bangs": "bangs",
+  "mode:google": "searchBuilder",
+  "mode:calc": "calcHistory",
+};
+
 async function extensionCommands(): Promise<Item[]> {
   const all = await browser.management.getAll();
   return all
@@ -126,7 +141,12 @@ async function extensionCommands(): Promise<Item[]> {
 
 export async function findCommands(text: string, all = false): Promise<Item[]> {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = [...VIEWS, ...PAGES, ...ACTIONS, ...(await extensionCommands())];
+  const settings = cachedSettings() ?? (await loadSettings());
+  const views = VIEWS.filter((v) => {
+    const addon = VIEW_ADDON[v.id ?? ""];
+    return !addon || settings[addon];
+  });
+  const list = [...views, ...PAGES, ...ACTIONS, ...(await extensionCommands())];
   if (all && !words.length) return list;
   return list.filter((c) =>
     looseMatches(words, `${c.title} ${c.keywords} ${c.sub || ""}`),
@@ -166,6 +186,8 @@ export async function runCommand(item: Item, ctx: Context): Promise<unknown> {
   }
 
   switch (arg) {
+    case "settings":
+      return openSettings();
     case "new-tab-page":
       newTabGate.allowNext = true;
       return browser.tabs.create({
