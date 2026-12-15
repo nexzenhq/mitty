@@ -60,7 +60,7 @@ Run `> Calculator History` (or type `calc`) to see past calculations and currenc
 
 An answer is saved when you copy it, or when it stays on screen for a second, so half-typed queries never land there. Conversions keep the answer they showed at the time; they are not recomputed with newer rates. Mitty keeps the latest 200, locally, and saving the same expression again moves it to the top.
 
-Enter copies the answer. Cmd+K also offers Copy Expression, Edit in Calculator (Cmd+E puts it back in the search box), Delete Entry (Ctrl+X) and Clear History (Ctrl+Shift+X).
+Enter copies the answer. Cmd+K also offers Copy Expression, Edit in Calculator (Cmd+E puts it back in the search box), Delete Entry (Ctrl+X on Mac with no text selected) and Clear History (Ctrl+Shift+X).
 
 ## Picking up where you left off
 

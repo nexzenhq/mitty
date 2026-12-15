@@ -16,6 +16,10 @@ export interface PaletteAction {
   stay?: boolean;
 }
 
+// Ctrl+X is native Cut on Windows and Linux. Keep destructive actions
+// available through the menu there.
+const removeKeys = navigator.platform.startsWith("Mac") ? "ctrl+x" : "";
+
 export function actionsFor(item: Item | undefined): PaletteAction[] {
   if (!item) return [];
   if (item.kind === "timeCorrection") {
@@ -68,7 +72,7 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         id: "remove-calc",
         title: "Delete Entry",
         glyph: "✕",
-        keys: "ctrl+x",
+        keys: removeKeys,
         stay: true,
       },
       {
@@ -213,7 +217,7 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         id: "close-tab",
         title: "Close Tab",
         glyph: "✕",
-        keys: "ctrl+x",
+        keys: removeKeys,
         stay: true,
       },
     );
@@ -223,7 +227,7 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
       id: "remove-history",
       title: "Remove from History",
       glyph: "✕",
-      keys: "ctrl+x",
+      keys: removeKeys,
       stay: true,
     });
   }

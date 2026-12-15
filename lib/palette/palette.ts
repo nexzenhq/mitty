@@ -143,6 +143,7 @@ export function startPalette() {
 
   // Set while the palette is open.
   let host: HTMLElement | null = null;
+  let editingEvents: AbortController | undefined;
   let input!: HTMLInputElement;
   // Coloured copy of the input's text, drawn under it in the Google view.
   let hl!: HTMLDivElement;
@@ -976,8 +977,13 @@ export function startPalette() {
   }
 
   function onKey(e: KeyboardEvent) {
-    if (!host) return;
-    e.stopPropagation();
+    if (!host || e.target !== host) return;
+    e.stopImmediatePropagation();
+
+    // A selection always takes priority over the Mac Ctrl+X row action.
+    const field = menu?.input ?? input;
+    if (keyMatches("ctrl+x", e) && field.selectionStart !== field.selectionEnd)
+      return;
 
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
       e.preventDefault();
@@ -1162,7 +1168,21 @@ export function startPalette() {
     // No debounce: a query takes ~10ms, and refresh() never runs two at
     // once, so keystrokes during one collapse into a single follow-up.
     input.addEventListener("input", refresh);
-    root.addEventListener("keydown", (e) => onKey(e as KeyboardEvent));
+    // Editors can cancel shortcuts and clipboard events during document
+    // capture. Stop them one level earlier, leaving Chrome's defaults intact.
+    editingEvents = new AbortController();
+    const capture = { capture: true, signal: editingEvents.signal };
+    window.addEventListener("keydown", onKey, capture);
+    for (const type of ["copy", "cut", "paste", "beforeinput"]) {
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.target === host) event.stopImmediatePropagation();
+        },
+        capture,
+      );
+    }
+    root.addEventListener("input", (e) => e.stopPropagation());
     root.addEventListener("keyup", (e) => e.stopPropagation());
     root.addEventListener("keypress", (e) => e.stopPropagation());
 
@@ -1199,6 +1219,7 @@ export function startPalette() {
       selectionEnd ?? q.length,
     ];
     send({ type: "saveDraft", draft: { q, scope, sel, range } });
+    editingEvents?.abort();
     host.remove();
     host = null;
     menu = null;
