@@ -59,9 +59,7 @@ function isWordChar(text: string, index: number): boolean {
   const c = text.charCodeAt(index);
   if (c < 128) {
     return (
-      (c >= 97 && c <= 122) ||
-      (c >= 48 && c <= 57) ||
-      (c >= 65 && c <= 90)
+      (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || (c >= 65 && c <= 90)
     );
   }
   return WORD_CHAR.test(text[index]!);

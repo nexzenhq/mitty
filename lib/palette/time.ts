@@ -583,11 +583,7 @@ export function timeZoneQuery(
   return {
     parts,
     answer: clock(at, to.zone, format, showSeconds),
-    label: [
-      from.name,
-      sourceDay !== "Today" && sourceDay,
-      gmt(fromOffset),
-    ]
+    label: [from.name, sourceDay !== "Today" && sourceDay, gmt(fromOffset)]
       .filter(Boolean)
       .join(" · "),
     words: `${to.name} · ${dayWord(at, to.zone, start, from.zone)} · ${gmt(toOffset)}`,
