@@ -17,7 +17,7 @@ export function ScrollArea({
       <BaseScrollArea.Viewport className="h-full w-full rounded-[inherit]">
         <BaseScrollArea.Content>{children}</BaseScrollArea.Content>
       </BaseScrollArea.Viewport>
-      <BaseScrollArea.Scrollbar className="flex w-1.5 touch-none select-none opacity-0 transition-opacity data-hovering:opacity-100 data-scrolling:opacity-100">
+      <BaseScrollArea.Scrollbar className="flex w-1.5 touch-none opacity-0 transition-opacity select-none data-hovering:opacity-100 data-scrolling:opacity-100">
         <BaseScrollArea.Thumb className="relative flex-1 rounded-full bg-cream/25 transition-colors hover:bg-cream/40 active:bg-cream/50" />
       </BaseScrollArea.Scrollbar>
     </BaseScrollArea.Root>

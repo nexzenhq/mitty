@@ -93,7 +93,7 @@ function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
       items={Object.fromEntries(
         field.options.map(([value, label]) => [
           value,
-          <SelectOptionLabel value={value} label={label} />,
+          <SelectOptionLabel key={value} value={value} label={label} />,
         ]),
       )}
       value={value}

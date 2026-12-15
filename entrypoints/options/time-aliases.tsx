@@ -110,7 +110,7 @@ export function TimeAliases({
               setError("");
             }}
           >
-            <Combobox.InputGroup className="mt-1 flex h-9 items-center rounded-full bg-cream/5 pl-4 pr-3 text-sm text-cream backdrop-blur-xl transition hover:bg-cream/10 focus-within:ring-1 focus-within:ring-primary">
+            <Combobox.InputGroup className="mt-1 flex h-9 items-center rounded-full bg-cream/5 pr-3 pl-4 text-sm text-cream backdrop-blur-xl transition focus-within:ring-1 focus-within:ring-primary hover:bg-cream/10">
               <Combobox.Input
                 id={placeId}
                 className="min-w-0 flex-1 bg-transparent py-2 outline-none placeholder:text-cream/40 focus-visible:outline-none"
@@ -131,7 +131,7 @@ export function TimeAliases({
             </Combobox.InputGroup>
             <Combobox.Portal>
               <Combobox.Positioner align="end" sideOffset={6} className="z-50">
-                <Combobox.Popup className="w-(--anchor-width) rounded-2xl bg-cream/5 p-1 text-cream shadow-xl shadow-black/30 outline-none backdrop-blur-xl">
+                <Combobox.Popup className="w-(--anchor-width) rounded-2xl bg-cream/5 p-1 text-cream shadow-xl shadow-black/30 backdrop-blur-xl outline-none">
                   <Combobox.Empty className="text-sm text-cream/65">
                     <p className="px-3 py-2">
                       No matching cities. You can also enter a time zone like

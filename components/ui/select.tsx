@@ -17,7 +17,7 @@ export function SelectTrigger({
   return (
     <BaseSelect.Trigger
       className={cn(
-        "group inline-flex h-9 min-w-34 shrink-0 items-center justify-between gap-3 rounded-full bg-cream/5 pl-4 pr-3 text-sm text-cream backdrop-blur-xl transition hover:bg-cream/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-default",
+        "group inline-flex h-9 min-w-34 shrink-0 items-center justify-between gap-3 rounded-full bg-cream/5 pr-3 pl-4 text-sm text-cream backdrop-blur-xl transition hover:bg-cream/10 focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none disabled:cursor-default",
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ export function SelectContent({
       >
         <BaseSelect.Popup
           className={cn(
-            "min-w-(--anchor-width) rounded-2xl bg-cream/5 p-1 text-cream shadow-xl shadow-black/30 outline-none backdrop-blur-xl",
+            "min-w-(--anchor-width) rounded-2xl bg-cream/5 p-1 text-cream shadow-xl shadow-black/30 backdrop-blur-xl outline-none",
             className,
           )}
           {...props}

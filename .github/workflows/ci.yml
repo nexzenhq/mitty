@@ -18,5 +18,6 @@ jobs:
           node-version: 22
       - run: bun install --frozen-lockfile
       - run: bun check
+      - run: bun run lint
       - run: bun run format:check
       - run: bun run build

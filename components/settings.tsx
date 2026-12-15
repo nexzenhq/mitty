@@ -75,7 +75,7 @@ export function ToggleRow({
 
 export function Brand() {
   return (
-    <div className="flex items-center gap-1 text-xl font-bold leading-[27px]">
+    <div className="flex items-center gap-1 text-xl leading-[27px] font-bold">
       <img src="/icon-48.png" width="24" height="24" alt="" />
       Mitty Search
     </div>

@@ -17,7 +17,7 @@ export function Button({
   return (
     <BaseButton
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-full bg-cream/10 px-4 py-2 text-sm font-medium text-cream ring-1 ring-inset ring-cream/15 transition hover:bg-cream/20 disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 rounded-full bg-cream/10 px-4 py-2 text-sm font-medium text-cream ring-1 ring-cream/15 transition ring-inset hover:bg-cream/20 disabled:opacity-50",
         className,
       )}
       {...props}
@@ -32,7 +32,7 @@ export function Switch({
   return (
     <BaseSwitch.Root
       className={cn(
-        "group inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-cream/20 p-0.5 ring-1 ring-inset ring-cream/15 transition-colors data-checked:bg-primary data-checked:glow data-disabled:cursor-default data-disabled:opacity-50",
+        "group inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-cream/20 p-0.5 ring-1 ring-cream/15 transition-colors ring-inset data-checked:bg-primary data-checked:glow data-disabled:cursor-default data-disabled:opacity-50",
         className,
       )}
       {...props}
@@ -51,11 +51,13 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
   );
 }
 
-export function Title({ className, ...props }: ComponentProps<"h1">) {
+export function Title({ className, children, ...props }: ComponentProps<"h1">) {
   return (
     <h1
       className={cn("display-title text-[clamp(2rem,6vw,3rem)]", className)}
       {...props}
-    />
+    >
+      {children}
+    </h1>
   );
 }

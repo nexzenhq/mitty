@@ -17,7 +17,7 @@
 
 @layer base {
   body {
-    @apply bg-night text-cream font-sans antialiased;
+    @apply bg-night font-sans text-cream antialiased;
     color-scheme: dark;
   }
   /* Shared by the settings window and toolbar popup. */

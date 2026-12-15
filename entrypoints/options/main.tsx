@@ -66,8 +66,8 @@ mountSettings(({ settings }) => {
   const addon = page.addon;
   const off = addon && !settings[addon];
   return (
-    <div className="settings-surface grid grid-cols-1 h-[calc(100dvh-10px)] grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-[14px] p-2 min-[720px]:grid-cols-[218px_minmax(0,1fr)] min-[720px]:grid-rows-1 min-[720px]:gap-6">
-      <aside className="sidebar min-h-0 overflow-auto p-4">
+    <div className="settings-surface grid h-[calc(100dvh-10px)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-[14px] p-2 min-[720px]:grid-cols-[218px_minmax(0,1fr)] min-[720px]:grid-rows-1 min-[720px]:gap-6">
+      <aside className="min-h-0 overflow-auto sidebar p-4">
         <Brand />
         <nav
           aria-label="Settings"
@@ -84,7 +84,7 @@ mountSettings(({ settings }) => {
                 href={"#" + id}
                 aria-current={id === page.id ? "page" : undefined}
                 className={cn(
-                  "flex h-9 items-center gap-2 whitespace-nowrap rounded-[10px] px-2.5 transition-colors",
+                  "flex h-9 items-center gap-2 rounded-[10px] px-2.5 whitespace-nowrap transition-colors",
                   id === page.id ? "bg-cream/15" : "hover:bg-cream/10",
                 )}
               >
@@ -99,7 +99,7 @@ mountSettings(({ settings }) => {
         </nav>
       </aside>
       <ScrollArea key={page.id} className="-mr-2">
-        <main className="min-w-0 px-1 pb-4 pt-2 min-[720px]:pl-0 min-[720px]:pr-4 min-[720px]:pt-8">
+        <main className="min-w-0 px-1 pt-2 pb-4 min-[720px]:pt-8 min-[720px]:pr-4 min-[720px]:pl-0">
           <header className="mb-4 flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1">
               <Title>{page.title}</Title>
