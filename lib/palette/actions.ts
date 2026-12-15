@@ -67,7 +67,12 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
         keys: "shift+meta+c",
         text: item.title,
       },
-      { id: "edit", title: "Edit in Calculator", glyph: "✎", keys: "meta+e" },
+      {
+        id: "edit",
+        title: "Edit in Calculator",
+        glyph: "✎",
+        keys: "shift+meta+e",
+      },
       {
         id: "remove-calc",
         title: "Delete Entry",

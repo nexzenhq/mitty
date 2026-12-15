@@ -13,7 +13,6 @@ import {
   openPopup,
   originWindowId,
   registerPopup,
-  resizePopup,
 } from "@/lib/background/popup";
 import { recordCalc } from "@/lib/background/calcHistory";
 import { loadSettings } from "@/lib/settings";
@@ -123,9 +122,6 @@ export default defineBackground(() => {
           return;
         case "close":
           closePopup();
-          return;
-        case "resize":
-          resizePopup(msg.height);
           return;
       }
     },

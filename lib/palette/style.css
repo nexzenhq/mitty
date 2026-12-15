@@ -46,6 +46,7 @@
 .panel {
   position: relative;
   width: min(800px, calc(100vw - 32px));
+  height: min(586px, 76vh);
   background: var(--bg);
   color: var(--fg);
   /* Prefixed first: a prefixed line after the standard one makes the CSS
@@ -64,6 +65,7 @@
 
   .window & {
     width: 100vw;
+    height: 100vh;
     border: none;
     background: #1e1e20;
     border-radius: 0;
@@ -203,7 +205,6 @@ ul {
   list-style: none;
   margin: 0;
   padding: 7px;
-  max-height: 480px;
   overflow-y: auto;
 }
 
@@ -221,7 +222,7 @@ ul.results {
     rgba(0, 0, 0, 0.45) calc(100% - var(--fb) * 0.45),
     transparent 100%
   );
-  max-height: 586px;
+  height: 100%;
   padding-top: 70px;
   padding-bottom: 60px;
   scroll-padding: 74px 0 60px;
@@ -583,6 +584,16 @@ li[data-kind="calc"] {
     font-weight: 500;
     color: var(--muted);
     word-spacing: -0.1em;
+  }
+
+  .deg {
+    margin-left: 0.05em;
+    font-weight: 500;
+    color: var(--muted);
+
+    &.flush {
+      margin-left: 0;
+    }
   }
 
   .op {

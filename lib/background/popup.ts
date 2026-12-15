@@ -4,7 +4,7 @@
 import { browser } from "wxt/browser";
 
 const PANEL_W = 720;
-const PANEL_H = 470;
+const PANEL_H = 614;
 
 let popupWinId: number | null = null;
 let originWinId: number | null = null;
@@ -39,11 +39,6 @@ export async function closePopup() {
   try {
     await browser.windows.remove(id);
   } catch {}
-}
-
-export function resizePopup(height: number) {
-  if (popupWinId === null) return;
-  browser.windows.update(popupWinId, { height: Math.round(height) });
 }
 
 /** Call synchronously from the background's main(). */

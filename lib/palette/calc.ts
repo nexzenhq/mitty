@@ -224,6 +224,14 @@ const NAMES: Record<string, string> = {
   off: "Discount",
 };
 
+interface UnitSpan {
+  end: number;
+  def: UnitDef;
+}
+
+const isDegreeTemp = (def: UnitDef) =>
+  def.symbol === "°C" || def.symbol === "°F";
+
 interface Parsed {
   /** Evaluates the expression; throws CalcError when it makes no sense. */
   run: (rates: Rates) => Value;
@@ -233,6 +241,8 @@ interface Parsed {
   acted: boolean;
   /** Units typed, in order. */
   units: UnitDef[];
+  /** Token ranges consumed as units, keyed by starting token index. */
+  unitSpans: Map<number, UnitSpan>;
 }
 
 function parse(tokens: Tok[], opts: CalcOptions, prefer?: Dims): Parsed {
@@ -240,6 +250,7 @@ function parse(tokens: Tok[], opts: CalcOptions, prefer?: Dims): Parsed {
   let acted = false;
   const ops = new Set<string>();
   const units: UnitDef[] = [];
+  const unitSpans = new Map<number, UnitSpan>();
   const peek = () => tokens[i];
   const isOp = (s: string) => {
     const t = tokens[i];
@@ -253,6 +264,7 @@ function parse(tokens: Tok[], opts: CalcOptions, prefer?: Dims): Parsed {
   // The longest run of words (up to four) that names a unit, if any.
   // "pound" is money unless the target asks for a weight.
   const unitAt = (): UnitDef | undefined => {
+    const start = i;
     for (let len = 4; len >= 1; len--) {
       const words = tokens.slice(i, i + len);
       if (words.length < len || words.some((w) => w.t !== "word")) continue;
@@ -267,9 +279,11 @@ function parse(tokens: Tok[], opts: CalcOptions, prefer?: Dims): Parsed {
         const pair = resolveUnit(`${text}/${next.s}`, opts, prefer);
         if (pair) {
           i += 2;
+          unitSpans.set(start, { end: i, def: pair });
           return pair;
         }
       }
+      unitSpans.set(start, { end: i, def: unit });
       return unit;
     }
     return undefined;
@@ -440,19 +454,42 @@ function parse(tokens: Tok[], opts: CalcOptions, prefer?: Dims): Parsed {
 
   const root = sum();
   if (i !== tokens.length) fail();
-  return { run: root, ops, acted, units };
+  return { run: root, ops, acted, units, unitSpans };
 }
 
-// Operators as styled spans; runs of numbers and units as typed.
-function partsOf(tokens: Tok[], text: string): Part[] {
+// Operators as styled spans; runs of numbers and units as typed, with
+// Celsius and Fahrenheit normalized to °C / °F.
+function partsOf(
+  tokens: Tok[],
+  text: string,
+  unitSpans: Map<number, UnitSpan>,
+): Part[] {
   const parts: Part[] = [];
   // Source range of the current run; "$10" lexes as "10 $", out of order.
   let run: [number, number] | undefined;
-  const flush = () => {
-    if (run) parts.push({ text: text.slice(...run) });
+  let chunks: string[] = [];
+  const flushRun = () => {
+    if (run) chunks.push(text.slice(...run));
     run = undefined;
   };
-  for (const t of tokens) {
+  const flush = () => {
+    flushRun();
+    if (chunks.length) parts.push({ text: chunks.join("") });
+    chunks = [];
+  };
+  for (let k = 0; k < tokens.length;) {
+    const span = unitSpans.get(k);
+    if (span && isDegreeTemp(span.def)) {
+      flushRun();
+      const prev = parts.at(-1);
+      const needsSpace =
+        chunks.length > 0 ||
+        (prev !== undefined && "op" in prev && prev.op === ")");
+      chunks.push((needsSpace ? " " : "") + span.def.symbol);
+      k = span.end;
+      continue;
+    }
+    const t = tokens[k++]!;
     const op =
       t.t === "op" && t.s !== "%" && t.s !== "!"
         ? t.s === "sqrt"
@@ -633,7 +670,7 @@ export function parseQuery(q: string, opts: CalcOptions): Query | null {
   }
   return {
     text: split.text,
-    parts: partsOf(tokens, split.text),
+    parts: partsOf(tokens, split.text, parsed.unitSpans),
     join: split.join,
     target: split.target,
     to,
@@ -730,8 +767,13 @@ export function calculate(
   const v = evaluateQuery(query);
   if (!v) return null;
   const parts: Part[] = [...query.parts];
-  if (query.join && query.target)
-    parts.push({ op: query.join }, { text: query.target });
+  if (query.join && query.target) {
+    const target =
+      query.to?.length === 1 && isDegreeTemp(query.to[0]!.def)
+        ? query.to[0]!.def.symbol
+        : query.target;
+    parts.push({ op: query.join }, { text: target });
+  }
   if (query.span) {
     const sec = [{ def: findUnit("sec")!, p: 1 }];
     if (!sameDims(dimsOf(v.u), { T: 1 })) return null;

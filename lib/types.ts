@@ -129,8 +129,7 @@ export type Message =
   /** A result was opened from the root list after typing `q`. */
   | { type: "used"; item: Item; q: string }
   | { type: "openSettings" }
-  | { type: "close" }
-  | { type: "resize"; height: number };
+  | { type: "close" };
 
 /** Window and tab the palette was opened from. */
 export interface Context {

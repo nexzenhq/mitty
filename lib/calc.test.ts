@@ -51,6 +51,39 @@ test("unit conversions and unit arithmetic", () => {
   );
 });
 
+test("temperature expressions display °C and °F signs on the left side", () => {
+  expect(calculate("300 c + 3f")?.parts).toEqual([
+    { text: "300 °C" },
+    { op: "+" },
+    { text: "3 °F" },
+  ]);
+  expect(calculate("23C to F")?.parts).toEqual([
+    { text: "23 °C" },
+    { op: "to" },
+    { text: "°F" },
+  ]);
+  expect(calculate("100 deg c + 50 degrees fahrenheit")?.parts).toEqual([
+    { text: "100 °C" },
+    { op: "+" },
+    { text: "50 °F" },
+  ]);
+  expect(calculate("(100 + 20) c to f")?.parts).toEqual([
+    { op: "(" },
+    { text: "100" },
+    { op: "+" },
+    { text: "20" },
+    { op: ")" },
+    { text: " °C" },
+    { op: "to" },
+    { text: "°F" },
+  ]);
+  expect(calculate("0xc + 0xf")?.parts).toEqual([
+    { text: "0xc" },
+    { op: "+" },
+    { text: "0xf" },
+  ]);
+});
+
 test("plain searches and lone values are not calculations", () => {
   for (const q of [
     "e",

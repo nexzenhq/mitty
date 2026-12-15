@@ -311,15 +311,23 @@ export function startPalette() {
   }
 
   function appendCalcText(parent: HTMLElement, text: string) {
-    if (!/^\d{1,2}:\d{2}/.test(text)) {
-      parent.append(text);
+    if (/^\d{1,2}:\d{2}/.test(text)) {
+      let start = 0;
+      for (const match of text.matchAll(/\s+(?:am|pm|hr|min|s)\b/g)) {
+        parent.append(
+          text.slice(start, match.index),
+          el("span", "day-period", match[0]),
+        );
+        start = match.index + match[0].length;
+      }
+      parent.append(text.slice(start));
       return;
     }
     let start = 0;
-    for (const match of text.matchAll(/\s+(?:am|pm|hr|min|s)\b/g)) {
+    for (const match of text.matchAll(/(\s*)°(?=[CF]\b)/g)) {
       parent.append(
         text.slice(start, match.index),
-        el("span", "day-period", match[0]),
+        el("span", match[1] ? "deg" : "deg flush", "°"),
       );
       start = match.index + match[0].length;
     }
@@ -465,7 +473,6 @@ export function startPalette() {
     items = [item, ...items.filter((i) => i.kind !== "weather")];
     sel = 0;
     render();
-    if (IS_WINDOW) fitWindow();
   }
 
   function renderFoot() {
@@ -617,7 +624,6 @@ export function startPalette() {
     if (q !== lastQuery) sel = 0;
     lastQuery = q;
     render();
-    if (IS_WINDOW) fitWindow();
     if (sum && !conversion) {
       scheduleSave({ expr: q.trim(), answer: sum.answer, kind: "math" });
     }
@@ -636,7 +642,6 @@ export function startPalette() {
       li.replaceChildren();
       calcCard(li, conversion);
       renderFoot();
-      if (IS_WINDOW) fitWindow();
       if (conversion.answer) {
         scheduleSave({
           expr: q.trim(),
@@ -743,15 +748,6 @@ export function startPalette() {
       0,
     );
     render();
-    if (IS_WINDOW) fitWindow();
-  }
-
-  function fitWindow() {
-    requestAnimationFrame(() => {
-      const chromeH = window.outerHeight - window.innerHeight;
-      const h = Math.ceil(panel.offsetHeight);
-      send({ type: "resize", height: h + chromeH });
-    });
   }
 
   // ---- Cmd+K action menu ----
@@ -908,7 +904,6 @@ export function startPalette() {
         list.children[at]?.remove();
         sel = Math.min(sel, Math.max(items.length - 1, 0));
         paintSel();
-        if (IS_WINDOW) fitWindow();
       }
       await send({ type: "act", item, action: action.id });
       refresh();
