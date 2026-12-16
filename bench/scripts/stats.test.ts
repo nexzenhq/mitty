@@ -62,6 +62,9 @@ test("browser comparisons distinguish repeated material changes from quick or no
   expect(check(slow, false).regression).toBe(false);
   expect(check([12, 12, 12, 10.1, 10.2, 10.3]).investigate).toBe(true);
   expect(check([12, 12, 12, 12, 12, 9]).regression).toBe(false);
+  expect(check([12, 12, 12, 12, 12, 10.00000000186]).investigate).toBe(true);
+  expect(check([12, 12, 12, 12, 12, 10.1]).investigate).toBe(true);
+  expect(check([12, 12, 12, 12, 12, 10.2]).regression).toBe(true);
   expect(check(slow).regression).toBe(true);
   const speedup = (n: number) =>
     browserComparison(

@@ -164,8 +164,12 @@ export const browserComparison = (
 ): ComparisonRow => {
   const row = compareTuples(name, base, head);
   const direction = Math.sign(row.p50DeltaMs);
-  const repeated = sessionPairs.filter(({ baseMs, headMs }) => {
-    const delta = (headMs - baseMs) * direction;
+  // Sub-resolution differences, including floating-point residue, are ties.
+  const deltas = sessionPairs.map(
+    ({ baseMs, headMs }) => round2(headMs - baseMs) * direction,
+  );
+  const repeated = deltas.filter((delta, i) => {
+    const baseMs = sessionPairs[i]!.baseMs;
     return (
       delta >= minBrowserDeltaMs && delta > (baseMs * minChangePercent) / 100
     );
@@ -173,9 +177,7 @@ export const browserComparison = (
   const confirmed =
     complete &&
     sessionPairs.length >= minBrowserPairs &&
-    sessionPairs.every(
-      ({ baseMs, headMs }) => Math.sign(headMs - baseMs) === direction,
-    ) &&
+    deltas.every((delta) => delta >= 0.2) &&
     repeated >= Math.ceil((sessionPairs.length * 2) / 3);
   return {
     ...row,
