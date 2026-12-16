@@ -1,18 +1,25 @@
-// Shared statistics, PRNG, regression detection, and table formatting for
-// both the Bun microbenchmarks and the Playwright browser harness.
+// Shared statistics, PRNG, verdict rules, and table formatting for
+// both the Bun microbenchmarks (Tier 1) and the Playwright harness (Tier 2).
 
-/** [p50, p95, max, n] in milliseconds, rounded to 2 decimal places. */
+/** [p50, p95, max, n] in milliseconds, rounded to 4 decimals internally (2 in ms display). */
 export type TimingTuple = [p50: number, p95: number, max: number, n: number];
+
+export type DisplayUnit = "ms" | "us";
 
 export interface ComparisonRow {
   name: string;
+  unit: DisplayUnit;
   base: TimingTuple;
   head: TimingTuple;
   p50DeltaMs: number;
+  p50DeltaPercent: number;
   p95DeltaMs: number;
   p95DeltaPercent: number;
+  /** Verdict is driven by p50 (and consistency across A/B pairs when provided). */
   regression: boolean;
   improved: boolean;
+  /** True when n >= 40 and p95 crossed the HARNESS.md tail rule even if p50 is ok. */
+  tailWarning: boolean;
 }
 
 /** Deterministic Mulberry32 PRNG for reproducible synthetic datasets. */
@@ -27,6 +34,7 @@ export const makeRng = (seed: number) => {
 };
 
 export const round2 = (n: number): number => Math.round(n * 100) / 100;
+export const round4 = (n: number): number => Math.round(n * 10000) / 10000;
 
 /** Median (averaging the middle two when n is even). */
 export const median = (values: number[]): number => {
@@ -49,7 +57,10 @@ export const percentile = (values: number[], p: number): number => {
 };
 
 /** Summarize raw millisecond samples into [p50, p95, max, n]. */
-export const summarize = (samples: number[]): TimingTuple => {
+export const summarize = (
+  samples: number[],
+  precision: 2 | 4 = 2,
+): TimingTuple => {
   if (!samples.length) return [0, 0, 0, 0];
   const sorted = [...samples].sort((a, b) => a - b);
   const n = sorted.length;
@@ -58,48 +69,109 @@ export const summarize = (samples: number[]): TimingTuple => {
     n % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
   const p95 = sorted[Math.min(n - 1, Math.max(0, Math.ceil(0.95 * n) - 1))]!;
   const max = sorted[n - 1]!;
-  return [round2(p50), round2(p95), round2(max), n];
+  const round = precision === 4 ? round4 : round2;
+  return [round(p50), round(p95), round(max), n];
 };
+
+export interface VerdictOptions {
+  unit?: DisplayUnit;
+  /** Minimum absolute p50 change (in ms) before flagging. */
+  minAbsMs?: number;
+  /** Minimum relative p50 percent change before flagging (default: 10%). */
+  minPercent?: number;
+  /**
+   * Optional per-pair p50 deltas (head - base) from alternating A/B rounds.
+   * When provided, every pair must agree on the sign so a single machine spike
+   * never produces a false regression.
+   */
+  pairDeltasMs?: number[];
+}
 
 /**
- * Regression rule from perf/HARNESS.md:
- * p95 delta > 2 ms OR > 10%, ignoring deltas below 0.2 ms (timer resolution).
+ * Verdict rule driven by p50 (stable even at n=12..30), with optional
+ * multi-pair consistency check. p95 is only flagged as a tail warning when
+ * n >= 40 (matching perf/HARNESS.md).
  */
-export const isRegression = (baseP95: number, headP95: number): boolean => {
-  const delta = headP95 - baseP95;
-  if (delta < 0.2) return false;
-  if (delta > 2) return true;
-  if (baseP95 <= 0) return delta > 0.2;
-  return (delta / baseP95) * 100 > 10;
-};
-
-export const isImprovement = (baseP95: number, headP95: number): boolean => {
-  const delta = baseP95 - headP95;
-  if (delta < 0.2) return false;
-  if (delta > 2) return true;
-  if (baseP95 <= 0) return false;
-  return (delta / baseP95) * 100 > 10;
-};
-
 export const compareTuples = (
   name: string,
   base: TimingTuple,
   head: TimingTuple,
+  opts: VerdictOptions = {},
 ): ComparisonRow => {
-  const p50DeltaMs = round2(head[0] - base[0]);
-  const p95DeltaMs = round2(head[1] - base[1]);
+  const unit: DisplayUnit = opts.unit ?? "ms";
+  const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.002 : 0.2);
+  const minPercent = opts.minPercent ?? 10;
+
+  const p50DeltaMs = round4(head[0] - base[0]);
+  const p50DeltaPercent =
+    base[0] > 0 ? round2(((head[0] - base[0]) / base[0]) * 100) : 0;
+  const p95DeltaMs = round4(head[1] - base[1]);
   const p95DeltaPercent =
     base[1] > 0 ? round2(((head[1] - base[1]) / base[1]) * 100) : 0;
+
+  const pairs = opts.pairDeltasMs;
+  const allSlower = !pairs || pairs.every((d) => d > 0);
+  const allFaster = !pairs || pairs.every((d) => d < 0);
+
+  const absThreshold = unit === "us" ? 0.05 : 2;
+  const regression =
+    allSlower &&
+    p50DeltaMs >= minAbsMs &&
+    (p50DeltaMs > absThreshold || p50DeltaPercent > minPercent);
+
+  const improved =
+    allFaster &&
+    -p50DeltaMs >= minAbsMs &&
+    (-p50DeltaMs > absThreshold || -p50DeltaPercent > minPercent);
+
+  const enoughForP95 = Math.min(base[3], head[3]) >= 40;
+  const tailWarning =
+    enoughForP95 &&
+    p95DeltaMs >= Math.max(minAbsMs, 0.2) &&
+    (p95DeltaMs > 2 || p95DeltaPercent > 10);
+
   return {
     name,
+    unit,
     base,
     head,
     p50DeltaMs,
+    p50DeltaPercent,
     p95DeltaMs,
     p95DeltaPercent,
-    regression: isRegression(base[1], head[1]),
-    improved: isImprovement(base[1], head[1]),
+    regression,
+    improved,
+    tailWarning,
   };
+};
+
+export const formatValue = (ms: number, unit: DisplayUnit = "ms"): string => {
+  if (unit === "us") return `${(ms * 1000).toFixed(1)} µs`;
+  return `${ms.toFixed(2)} ms`;
+};
+
+export const formatPair = (
+  tuple: TimingTuple,
+  unit: DisplayUnit = "ms",
+): string => {
+  if (unit === "us") {
+    return `${(tuple[0] * 1000).toFixed(1)} / ${(tuple[1] * 1000).toFixed(1)} µs`;
+  }
+  return `${tuple[0].toFixed(2)} / ${tuple[1].toFixed(2)} ms`;
+};
+
+export const formatSignedDelta = (
+  ms: number,
+  unit: DisplayUnit = "ms",
+): string => {
+  const sign = ms > 0 ? "+" : "";
+  if (unit === "us") return `${sign}${(ms * 1000).toFixed(1)} µs`;
+  return `${sign}${ms.toFixed(2)} ms`;
+};
+
+export const formatSigned = (n: number, suffix = ""): string => {
+  const sign = n > 0 ? "+" : "";
+  return `${sign}${n.toFixed(2)}${suffix}`;
 };
 
 const pad = (s: string, width: number, right = false): string =>
@@ -118,9 +190,4 @@ export const formatTable = (
     cells.map((c, i) => pad(c, widths[i]!, rightAlign[i])).join("  ");
   const sep = widths.map((w) => "-".repeat(w)).join("  ");
   return [line(headers), sep, ...rows.map(line)].join("\n");
-};
-
-export const formatSigned = (n: number, suffix = ""): string => {
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${n.toFixed(2)}${suffix}`;
 };

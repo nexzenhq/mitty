@@ -2,24 +2,27 @@
 
 Mitty uses a two-tier perf workflow:
 
-1. **Tier 1 (`bun run bench`):** Fast (~1s), zero-browser Bun microbenchmarks in [perf/scripts/bench.ts](scripts/bench.ts) running against the real background/palette modules on a deterministic synthetic dataset (~18.3k history URLs, 136 bookmarks, 13.5k bangs, saturated learned usage). Use this on every perf tweak:
+1. **Tier 1 (`bun run bench`):** Fast (~1.5s single, ~7s A/B), zero-browser Bun microbenchmarks in [perf/scripts/bench.ts](scripts/bench.ts) running against the real background/palette modules on a deterministic synthetic dataset (~18.3k history URLs, 136 bookmarks, 13.5k bangs, saturated learned usage). Verdicts are driven by p50 (and consistent direction across A/B pairs), with batched µs/op precision for sub-millisecond palette paths and non-zero exit on regressions:
    ```sh
-   bun run bench --save            # save local baseline (perf/.local-baseline.json)
-   bun run bench --compare         # diff current tree against baseline
-   bun run bench --filter ranking  # sub-second filtered iteration
+   bun run bench --base main                       # alternating A,B,B,A subprocess A/B (~7s)
+   bun run bench --base main --html /tmp/bench.html # A/B + dark-mode HTML visual report
+   bun run bench --filter palette                  # sub-second filtered iteration
+   bun run bench --save && bun run bench --compare # quick local snapshot diff
    ```
-2. **Tier 2 (`bun run perf:browser`):** Scripted Playwright Chromium harness in [perf/scripts/browser.ts](scripts/browser.ts) automating the full browser methodology below (interleaved A/B builds in temp dirs, CDP `ServiceWorker.stopWorker` cold starts, busy-canvas typing/scroll frames, SW heap, saturated usage batching, add-ons, and correctness checks).
+2. **Tier 2 (`bun run perf:browser`):** Scripted Playwright Chromium harness in [perf/scripts/browser.ts](scripts/browser.ts) automating the full browser methodology below (interleaved A/B builds in temp dirs, per-scenario warm-up before timing, CDP `ServiceWorker.stopWorker` cold starts, busy-canvas typing/scroll frames, SW heap, saturated usage batching, add-ons, and correctness checks):
    - One-time setup (isolated in `perf/`, keeps root `node_modules` lean):
      ```sh
      bun install --cwd perf && bunx --cwd perf playwright install chromium
      ```
    - Usage:
      ```sh
-     bun run perf:browser                                     # quick single-build check (WORKTREE)
-     bun run perf:browser --base main --head WORKTREE         # quick A/B (2 sessions/variant)
-     bun run perf:browser --base main --head HEAD --full      # full A/B (6 sessions/variant, n=48)
-     bun run perf:browser --seed /path/to/seed --out out.json # use frozen real Chrome seed
+     bun run perf:browser                                          # quick single-build check (WORKTREE)
+     bun run perf:browser --base main --head WORKTREE              # quick A/B (2 sessions/variant)
+     bun run perf:browser --base main --head HEAD --full           # full A/B (6 sessions/variant, n=48)
+     bun run perf:browser --base main --html /tmp/browser.html     # A/B + dark-mode HTML visual report
+     bun run perf:browser --seed /path/to/seed --out perf/out.json # use frozen real Chrome seed
      ```
+   - Any saved Tier-1 or Tier-2 JSON report can also be converted to an HTML visual anytime via `bun perf/scripts/report.ts <report.json> [out.html]`.
    - Build-time instrumentation uses `MITTY_PERF=1` (`__MITTY_PERF__` in `wxt.config.ts`, stripped to 0 bytes in normal builds). Older commits without `__MITTY_PERF__` are automatically patched in their temporary copy.
 
 ---

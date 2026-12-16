@@ -4,24 +4,49 @@
 // and a seeded ~18.3k history / 136 bookmark / 13.5k bang / saturated usage dataset.
 //
 // Usage:
-//   bun run bench                       # run full suite
-//   bun run bench --filter ranking      # run matching benchmarks only
-//   bun run bench --save [path]         # save baseline JSON (default perf/.local-baseline.json)
-//   bun run bench --compare [path]      # compare against saved baseline
-//   bun run bench --runs 40             # override sample count per scenario
-//   bun run bench --build               # run wxt build first to include fresh bundle sizes
-//   bun run bench --json                # print JSON output
+//   bun run bench                              # single run (~1.5s)
+//   bun run bench --base main                  # alternating A,B,B,A subprocess comparison (~7s)
+//   bun run bench --base main --html out.html  # A/B comparison + dark-mode HTML visual report
+//   bun run bench --filter palette             # sub-second filtered iteration
+//   bun run bench --save [path]                # save baseline JSON (default perf/.local-baseline.json)
+//   bun run bench --compare [path]             # compare against saved baseline JSON
+//   bun run bench --build                      # run wxt build first for fresh bundle sizes
+//   bun run bench --json                       # machine-readable JSON (includes `visual` payload)
 
 import { plugin } from "bun";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { generateDataset, type SyntheticBookmark } from "./dataset";
 import {
+  formatKpiDelta,
+  renderHtmlReport,
+  rowsToReportScenarios,
+  type ReportKpi,
+  type ReportScenario,
+  type UnifiedReportData,
+} from "./report";
+import {
   compareTuples,
+  formatPair,
   formatSigned,
+  formatSignedDelta,
   formatTable,
+  formatValue,
+  median,
   round2,
   summarize,
+  type ComparisonRow,
+  type DisplayUnit,
   type TimingTuple,
 } from "./stats";
 
@@ -29,28 +54,40 @@ const ROOT = resolve(import.meta.dir, "../..");
 const DEFAULT_BASELINE = join(ROOT, "perf/.local-baseline.json");
 
 interface CliArgs {
+  base: string | null;
+  rounds: number;
   filter: string | null;
   save: string | null;
   compare: string | null;
+  html: string | null;
   runs: number;
   warmup: number;
   json: boolean;
   build: boolean;
+  noFail: boolean;
 }
 
 const parseArgs = (argv: string[]): CliArgs => {
   const args: CliArgs = {
+    base: null,
+    rounds: 2,
     filter: null,
     save: null,
     compare: null,
+    html: null,
     runs: 30,
     warmup: 5,
     json: false,
     build: false,
+    noFail: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
-    if (a === "--filter" && argv[i + 1]) {
+    if (a === "--base" && argv[i + 1]) {
+      args.base = argv[++i]!;
+    } else if (a === "--rounds" && argv[i + 1]) {
+      args.rounds = Math.max(1, Number(argv[++i]) || 2);
+    } else if (a === "--filter" && argv[i + 1]) {
       args.filter = argv[++i]!.toLowerCase();
     } else if (a === "--save") {
       const next = argv[i + 1];
@@ -60,6 +97,8 @@ const parseArgs = (argv: string[]): CliArgs => {
       const next = argv[i + 1];
       args.compare =
         next && !next.startsWith("--") ? argv[++i]! : DEFAULT_BASELINE;
+    } else if (a === "--html" && argv[i + 1]) {
+      args.html = resolve(argv[++i]!);
     } else if (a === "--runs" && argv[i + 1]) {
       args.runs = Math.max(5, Number(argv[++i]) || 30);
     } else if (a === "--warmup" && argv[i + 1]) {
@@ -68,22 +107,394 @@ const parseArgs = (argv: string[]): CliArgs => {
       args.json = true;
     } else if (a === "--build") {
       args.build = true;
+    } else if (a === "--no-fail") {
+      args.noFail = true;
     } else if (a === "--help" || a === "-h") {
       console.log(`Mitty fast Bun microbenchmarks (Tier 1)
 
 Options:
-  --filter <str>     Only run scenarios whose name includes <str>
+  --base <ref>       Compare against git ref via alternating A,B,B,A subprocesses
+  --rounds <n>       Number of A/B pairs for --base (default: 2 -> A,B,B,A)
+  --filter <str>     Only run scenarios whose name/group includes <str>
   --runs <n>         Samples per scenario (default: 30)
   --warmup <n>       Warmup iterations before timing (default: 5)
   --save [path]      Save results JSON (default: perf/.local-baseline.json)
   --compare [path]   Compare against baseline JSON (default: perf/.local-baseline.json)
+  --html <path>      Generate a dark-mode HTML visual report at <path>
   --build            Run \`bun run build\` first and report bundle sizes
-  --json             Emit JSON report to stdout`);
+  --json             Emit JSON report to stdout
+  --no-fail          Exit 0 even when regressions are detected`);
       process.exit(0);
     }
   }
   return args;
 };
+
+interface BenchReport {
+  date: string;
+  commit: string;
+  dataset: {
+    history: number;
+    bookmarks: number;
+    bangs: number;
+    usageKeys: number;
+    usageBytesKb: number;
+  };
+  heapDeltaMiB: number;
+  units: Record<string, DisplayUnit>;
+  results: Record<string, TimingTuple>;
+  bundlesKb: Record<string, number> | null;
+  visual?: UnifiedReportData;
+}
+
+const gitCommit = (ref = "HEAD", cwd = ROOT): string => {
+  const proc = Bun.spawnSync(["git", "rev-parse", "--short", ref], { cwd });
+  return proc.stdout.toString().trim() || "unknown";
+};
+
+const buildTier1Visual = (opts: {
+  title: string;
+  subtitle: string;
+  baseLabel?: string;
+  headLabel: string;
+  headReport: BenchReport;
+  baseReport?: BenchReport;
+  compared?: ComparisonRow[];
+}): UnifiedReportData => {
+  const {
+    title,
+    subtitle,
+    baseLabel,
+    headLabel,
+    headReport,
+    baseReport,
+    compared,
+  } = opts;
+
+  const scenarios: ReportScenario[] = compared
+    ? rowsToReportScenarios(compared)
+    : Object.entries(headReport.results).map(([name, tuple]) => ({
+        name,
+        unit: headReport.units[name] ?? "ms",
+        head: tuple,
+      }));
+
+  const findTuple = (
+    rep: BenchReport | undefined,
+    key: string,
+  ): TimingTuple | undefined => rep?.results[key];
+
+  const kpis: ReportKpi[] = [];
+  const ghHead = findTuple(headReport, 'query "github"');
+  const ghBase = findTuple(baseReport, 'query "github"');
+  if (ghHead) {
+    const d = formatKpiDelta(ghBase?.[0], ghHead[0], "ms");
+    kpis.push({
+      label: 'Query "github" (p50)',
+      value: formatValue(ghHead[0], "ms"),
+      sub: d.sub,
+      tone: d.tone,
+    });
+  }
+
+  const typoHead = findTuple(headReport, "query (cold typo vocab)");
+  const typoBase = findTuple(baseReport, "query (cold typo vocab)");
+  if (typoHead) {
+    const d = formatKpiDelta(typoBase?.[0], typoHead[0], "ms");
+    kpis.push({
+      label: "Cold Typo Vocab (p50)",
+      value: formatValue(typoHead[0], "ms"),
+      sub: d.sub,
+      tone: d.tone,
+    });
+  }
+
+  const bootHead = findTuple(headReport, "boot:snapshot+bangs");
+  const bootBase = findTuple(baseReport, "boot:snapshot+bangs");
+  if (bootHead) {
+    const d = formatKpiDelta(bootBase?.[0], bootHead[0], "ms");
+    kpis.push({
+      label: "Worker Boot (p50)",
+      value: formatValue(bootHead[0], "ms"),
+      sub: d.sub,
+      tone: d.tone,
+    });
+  }
+
+  const bundles = headReport.bundlesKb;
+  kpis.push({
+    label: bundles ? "Extension Bundles" : "Index Heap Delta",
+    value: bundles
+      ? `${bundles["background.js"]} / ${bundles["overlay.js"]} kB`
+      : `${headReport.heapDeltaMiB} MiB`,
+    sub: bundles
+      ? `bg / overlay · heap Δ ${headReport.heapDeltaMiB} MiB`
+      : `${headReport.dataset.history} history · ${headReport.dataset.bangs} bangs`,
+    tone: "neutral",
+  });
+
+  const regCount = compared ? compared.filter((r) => r.regression).length : 0;
+  const impCount = compared ? compared.filter((r) => r.improved).length : 0;
+
+  return {
+    tier: "tier1",
+    title,
+    subtitle,
+    baseLabel,
+    headLabel,
+    kpis,
+    scenarios,
+    notes: [
+      `Dataset: ${headReport.dataset.history} history, ${headReport.dataset.bookmarks} bookmarks, ${headReport.dataset.bangs} bangs, ${headReport.dataset.usageKeys} usage keys (${headReport.dataset.usageBytesKb} kB)`,
+      `Runtime: Bun ${Bun.version} (JSC) · confirm V8/DOM wins with \`bun run perf:browser\``,
+    ],
+    summary: {
+      regressions: regCount,
+      improved: impCount,
+      total: scenarios.length,
+    },
+  };
+};
+
+// ---- Alternating A/B subprocess orchestrator (`--base <ref>`) ----
+const runBaseComparison = async (args: CliArgs) => {
+  const baseRef = args.base!;
+  const baseSha = gitCommit(baseRef);
+  const headSha = gitCommit("HEAD");
+  const tmpRoot = mkdtempSync(join(tmpdir(), "mitty-bench-ab-"));
+
+  const cleanup = () => {
+    try {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    } catch {}
+  };
+  process.on("SIGINT", () => {
+    cleanup();
+    process.exit(130);
+  });
+  process.on("SIGTERM", () => {
+    cleanup();
+    process.exit(143);
+  });
+
+  try {
+    const baseDir = join(tmpRoot, "base");
+    mkdirSync(baseDir, { recursive: true });
+    const archive = Bun.spawnSync(["git", "archive", baseRef], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (archive.exitCode !== 0) {
+      throw new Error(
+        `git archive ${baseRef} failed: ${archive.stderr.toString().trim()}`,
+      );
+    }
+    const tar = Bun.spawnSync(["tar", "-xf", "-", "-C", baseDir], {
+      stdin: archive.stdout,
+      stderr: "pipe",
+    });
+    if (tar.exitCode !== 0) {
+      throw new Error(`tar extract failed: ${tar.stderr.toString().trim()}`);
+    }
+    symlinkSync(
+      join(ROOT, "node_modules"),
+      join(baseDir, "node_modules"),
+      "dir",
+    );
+    // Copy current perf/scripts into the base worktree so the exact same bench
+    // harness runs against the base commit's lib/ code (works on older commits).
+    mkdirSync(join(baseDir, "perf"), { recursive: true });
+    cpSync(join(ROOT, "perf/scripts"), join(baseDir, "perf/scripts"), {
+      recursive: true,
+    });
+
+    const childFlags = [
+      "--json",
+      "--runs",
+      String(args.runs),
+      "--warmup",
+      String(args.warmup),
+    ];
+    if (args.filter) childFlags.push("--filter", args.filter);
+
+    const runOne = (dir: string, label: string): BenchReport => {
+      const proc = Bun.spawnSync(
+        ["bun", "perf/scripts/bench.ts", ...childFlags],
+        { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      );
+      if (proc.exitCode !== 0) {
+        throw new Error(
+          `Bench subprocess (${label}) failed:\n${proc.stderr.toString()}\n${proc.stdout.toString()}`,
+        );
+      }
+      return JSON.parse(proc.stdout.toString()) as BenchReport;
+    };
+
+    // Alternating schedule: A, B, B, A (per round pair).
+    const baseRuns: BenchReport[] = [];
+    const headRuns: BenchReport[] = [];
+    const started = performance.now();
+
+    for (let r = 0; r < args.rounds; r++) {
+      if (r % 2 === 0) {
+        baseRuns.push(runOne(baseDir, `base:${baseRef}`));
+        headRuns.push(runOne(ROOT, "head:WORKTREE"));
+      } else {
+        headRuns.push(runOne(ROOT, "head:WORKTREE"));
+        baseRuns.push(runOne(baseDir, `base:${baseRef}`));
+      }
+    }
+    const elapsedSec = ((performance.now() - started) / 1000).toFixed(2);
+
+    const aggregateReports = (runs: BenchReport[]): BenchReport => {
+      const first = runs[0]!;
+      const results: Record<string, TimingTuple> = {};
+      for (const name of Object.keys(first.results)) {
+        const p50s = runs.map((r) => r.results[name]![0]);
+        const p95s = runs.map((r) => r.results[name]![1]);
+        const maxes = runs.map((r) => r.results[name]![2]);
+        const totalN = runs.reduce((a, r) => a + r.results[name]![3], 0);
+        const precision = (first.units[name] ?? "ms") === "us" ? 4 : 2;
+        const round = (v: number) =>
+          precision === 4
+            ? Math.round(v * 10000) / 10000
+            : Math.round(v * 100) / 100;
+        results[name] = [
+          round(median(p50s)),
+          round(median(p95s)),
+          round(Math.max(...maxes)),
+          totalN,
+        ];
+      }
+      return {
+        ...first,
+        heapDeltaMiB: round2(median(runs.map((r) => r.heapDeltaMiB))),
+        results,
+      };
+    };
+
+    const baseAgg = aggregateReports(baseRuns);
+    const headAgg = aggregateReports(headRuns);
+    const names = Object.keys(headAgg.results).filter(
+      (n) => n in baseAgg.results,
+    );
+
+    const compared = names.map((name) => {
+      const unit = headAgg.units[name] ?? "ms";
+      const pairDeltasMs = baseRuns.map(
+        (b, i) => headRuns[i]!.results[name]![0] - b.results[name]![0],
+      );
+      return compareTuples(
+        name,
+        baseAgg.results[name]!,
+        headAgg.results[name]!,
+        {
+          unit,
+          pairDeltasMs,
+        },
+      );
+    });
+
+    const baseLabel = `${baseRef} (${baseSha})`;
+    const headLabel = `WORKTREE (${headSha})`;
+    const visual = buildTier1Visual({
+      title: `Tier-1 Bun Bench A/B: ${baseRef} vs WORKTREE`,
+      subtitle: `${args.rounds * 2} alternating subprocesses (A, B, B, A) · ${args.runs} samples/run · ${elapsedSec}s`,
+      baseLabel,
+      headLabel,
+      baseReport: baseAgg,
+      headReport: headAgg,
+      compared,
+    });
+
+    if (args.html) {
+      mkdirSync(dirname(args.html), { recursive: true });
+      await Bun.write(args.html, renderHtmlReport(visual));
+    }
+
+    if (args.save) {
+      mkdirSync(dirname(args.save), { recursive: true });
+      await Bun.write(
+        args.save,
+        JSON.stringify(
+          { base: baseAgg, head: headAgg, compared, visual },
+          null,
+          2,
+        ) + "\n",
+      );
+    }
+
+    const regCount = compared.filter((r) => r.regression).length;
+    const impCount = compared.filter((r) => r.improved).length;
+
+    if (args.json) {
+      console.log(
+        JSON.stringify(
+          { base: baseAgg, head: headAgg, compared, visual },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `\nMitty Tier-1 Bench A/B: ${baseLabel} vs ${headLabel} · ${args.rounds * 2} alternating runs in ${elapsedSec}s\n`,
+      );
+      const rows = compared.map((r) => [
+        r.name,
+        formatPair(r.base, r.unit),
+        formatPair(r.head, r.unit),
+        formatSignedDelta(r.p50DeltaMs, r.unit),
+        formatSigned(r.p50DeltaPercent, "%"),
+        r.regression
+          ? "REGRESS"
+          : r.improved
+            ? "FASTER"
+            : r.tailWarning
+              ? "tail?"
+              : "ok",
+      ]);
+      console.log(
+        formatTable(
+          [
+            "Scenario",
+            `Base ${baseSha} (p50/p95)`,
+            `Head ${headSha} (p50/p95)`,
+            "p50 Δ",
+            "p50 %",
+            "Status",
+          ],
+          rows,
+          [false, true, true, true, true, false],
+        ),
+      );
+      console.log(
+        `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: consistent p50 Δ > 10% across all ${args.rounds} A/B pairs).`,
+      );
+      if (headAgg.bundlesKb) {
+        console.log(
+          `Bundles (.output/chrome-mv3): background.js ${headAgg.bundlesKb["background.js"]} kB · overlay.js ${headAgg.bundlesKb["overlay.js"]} kB · total ${headAgg.bundlesKb["total (kB)"]} kB`,
+        );
+      }
+      if (args.html) console.log(`Wrote HTML visual -> ${args.html}`);
+      if (args.save) console.log(`Saved JSON -> ${args.save}`);
+      console.log("");
+    }
+
+    if (regCount > 0 && !args.noFail) process.exit(1);
+    process.exit(0);
+  } finally {
+    cleanup();
+  }
+};
+
+// Handle `--base <ref>` BEFORE registering browser mocks and running in-process.
+const cliArgs = parseArgs(process.argv.slice(2));
+if (cliArgs.base) {
+  await runBaseComparison(cliArgs);
+}
+
+// ---- Single-process benchmark runner ----
 
 interface MockBookmarkNode {
   id: string;
@@ -143,8 +554,6 @@ const buildBookmarkTree = (
   return [{ id: "0", title: "", children: [bar] }];
 };
 
-// Build dataset and register an in-memory wxt/browser mock BEFORE importing
-// any background/palette modules.
 const dataset = generateDataset();
 const localStore = new Map<string, unknown>([
   ["bangs", dataset.bangs],
@@ -262,7 +671,6 @@ plugin({
   },
 });
 
-// Now import the real Mitty modules against the mock browser.
 const [
   ranking,
   historyMod,
@@ -292,6 +700,9 @@ const [
 interface BenchCase {
   name: string;
   group: string;
+  unit?: DisplayUnit;
+  /** Inner loop count for sub-millisecond cases so each sample takes ~0.5-2ms. */
+  batch?: number;
   runs?: number;
   warmup?: number;
   fn: () => unknown | Promise<unknown>;
@@ -304,14 +715,22 @@ const timeCase = async (
 ): Promise<TimingTuple> => {
   const warmup = c.warmup ?? defaultWarmup;
   const runs = c.runs ?? defaultRuns;
-  for (let i = 0; i < warmup; i++) await c.fn();
+  const batch = c.batch ?? 1;
+  const unit: DisplayUnit = c.unit ?? "ms";
+
+  // Flush GC from previous case so allocations don't skew the next measurement.
+  Bun.gc(true);
+
+  for (let i = 0; i < warmup; i++) {
+    for (let b = 0; b < batch; b++) await c.fn();
+  }
   const samples: number[] = [];
   for (let i = 0; i < runs; i++) {
     const t0 = Bun.nanoseconds();
-    await c.fn();
-    samples.push((Bun.nanoseconds() - t0) / 1e6);
+    for (let b = 0; b < batch; b++) await c.fn();
+    samples.push((Bun.nanoseconds() - t0) / 1e6 / batch);
   }
-  return summarize(samples);
+  return summarize(samples, unit === "us" ? 4 : 2);
 };
 
 const assert = (cond: unknown, msg: string) => {
@@ -342,29 +761,8 @@ const readBundleSizes = (): Record<string, number> | null => {
   };
 };
 
-interface BenchReport {
-  date: string;
-  commit: string;
-  dataset: {
-    history: number;
-    bookmarks: number;
-    bangs: number;
-    usageKeys: number;
-    usageBytesKb: number;
-  };
-  results: Record<string, TimingTuple>;
-  bundlesKb: Record<string, number> | null;
-}
-
-const gitHead = (): string => {
-  const proc = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
-    cwd: ROOT,
-  });
-  return proc.stdout.toString().trim() || "unknown";
-};
-
 const main = async () => {
-  const args = parseArgs(process.argv.slice(2));
+  const args = cliArgs;
 
   if (args.build) {
     const res = Bun.spawnSync(["bun", "run", "build"], {
@@ -375,12 +773,30 @@ const main = async () => {
     if (res.exitCode !== 0) process.exit(res.exitCode);
   }
 
-  // Warm settings, history index, and usage store just like worker boot.
+  // Measure relative heap delta across index + usage load.
+  Bun.gc(true);
+  const heapBefore = process.memoryUsage().heapUsed;
   await settingsMod.loadSettings();
   await usageMod.loadUsage();
   await historyMod.loadHistory();
+  Bun.gc(true);
+  const heapDeltaMiB = round2(
+    Math.max(0, process.memoryUsage().heapUsed - heapBefore) / (1024 * 1024),
+  );
 
-  // ---- Correctness guards (never optimize by breaking search or add-ons) ----
+  // Pre-build serialized history snapshot + bangs JSON for the worker boot bench.
+  const historySnapJson = JSON.stringify(
+    dataset.history.map((h) => [
+      h.url,
+      h.title,
+      h.visitCount,
+      h.typedCount,
+      h.lastVisitTime,
+    ]),
+  );
+  const bangsSnapJson = JSON.stringify(dataset.bangs);
+
+  // ---- Correctness guards (fail fast with exit 1 if ranking or add-ons break) ----
   const [resGihub, resSearchBangs, resExtensions, resBangsT3, resBangsYt] =
     await Promise.all([
       searchMod.query("gihub"),
@@ -445,7 +861,6 @@ const main = async () => {
     `saturated usage store size regression (${usageBytesKb} kB >= 250 kB)`,
   );
 
-  // Sample titles for matchRanges highlighting benchmark (14 rows = palette page).
   const sampleTitles = dataset.history.slice(0, 14).map((h) => h.title);
   const normalQueries = [
     "github",
@@ -456,25 +871,58 @@ const main = async () => {
     "searh bangs",
   ];
   const calcOpts = { units: true, remBase: 16, crypto: false };
-  // Unique typo probes per iteration so typoCache / nearCache actually run
-  // vocabulary scans (typoHits / nearBangs / prefixTypos) instead of cache hits.
+
   let coldQueryIdx = 0;
   let coldBangIdx = 0;
   const coldWords = Array.from({ length: 200 }, (_, i) => {
     const letters = "abcdefghijklmnopqrstuvwxyz";
-    const a = letters[i % 26]!;
-    const b = letters[Math.floor(i / 26) % 26]!;
-    return `gith${a}${b}`;
+    return `gith${letters[i % 26]!}${letters[Math.floor(i / 26) % 26]!}`;
   });
   const coldBangWords = Array.from({ length: 200 }, (_, i) => {
     const letters = "abcdefghijklmnopqrstuvwxyz";
-    const a = letters[i % 26]!;
-    const b = letters[Math.floor(i / 26) % 26]!;
-    return `yout${a}${b}`;
+    return `yout${letters[i % 26]!}${letters[Math.floor(i / 26) % 26]!}`;
   });
 
   const cases: BenchCase[] = [
-    // ---- Indexing & startup ----
+    // ---- Worker boot & indexing ----
+    {
+      name: "boot:snapshot+bangs",
+      group: "boot",
+      runs: Math.min(args.runs, 8),
+      warmup: 2,
+      fn: () => {
+        const rows = JSON.parse(historySnapJson) as [
+          string,
+          string,
+          number,
+          number,
+          number,
+        ][];
+        const idx = new Map<string, unknown>();
+        for (const [url, title, visits, typed, last] of rows) {
+          idx.set(url, {
+            url,
+            title,
+            visits,
+            typed,
+            last,
+            f: ranking.textFields(title, url),
+          });
+        }
+        const bangs = JSON.parse(bangsSnapJson) as [
+          string,
+          string,
+          string,
+          string,
+          number,
+        ][];
+        const byTrig = new Map<string, unknown>();
+        for (const [t, s, d, u, r] of bangs) {
+          byTrig.set(t, { t, s, d, u, r });
+        }
+        return idx.size + byTrig.size;
+      },
+    },
     {
       name: "index:tokenize (18.3k)",
       group: "index",
@@ -487,6 +935,8 @@ const main = async () => {
     {
       name: "history:recent top-100",
       group: "history",
+      unit: "us",
+      batch: 10,
       fn: () => historyMod.recentHistory(100),
     },
 
@@ -514,11 +964,15 @@ const main = async () => {
     {
       name: 'query ">"',
       group: "query",
+      unit: "us",
+      batch: 50,
       fn: () => searchMod.query(">"),
     },
     {
       name: 'query ">set"',
       group: "query",
+      unit: "us",
+      batch: 50,
       fn: () => searchMod.query(">set"),
     },
     {
@@ -569,11 +1023,15 @@ const main = async () => {
     {
       name: 'scoped:history "" (empty)',
       group: "scoped",
+      unit: "us",
+      batch: 10,
       fn: () => searchMod.scopedQuery("", "history"),
     },
     {
       name: 'scoped:bookmarks "bokmarks"',
       group: "scoped",
+      unit: "us",
+      batch: 40,
       fn: () => searchMod.scopedQuery("bokmarks", "bookmarks"),
     },
     {
@@ -599,16 +1057,22 @@ const main = async () => {
     {
       name: 'usage:queryPicks "github"',
       group: "usage",
+      unit: "us",
+      batch: 20,
       fn: () => usageMod.queryPicks("github", dataset.now),
     },
     {
       name: 'usage:queryPicks "gihub"',
       group: "usage",
+      unit: "us",
+      batch: 20,
       fn: () => usageMod.queryPicks("gihub", dataset.now),
     },
     {
       name: "usage:recordUse (saturated)",
       group: "usage",
+      unit: "us",
+      batch: 50,
       fn: () =>
         usageMod.recordUse("github", {
           kind: "history",
@@ -617,10 +1081,12 @@ const main = async () => {
         }),
     },
 
-    // ---- Palette local per-keystroke add-ons (PR #11 hot paths) ----
+    // ---- Palette local per-keystroke add-ons (batched -> µs/op) ----
     {
       name: "palette:normalReject (6x)",
       group: "palette",
+      unit: "us",
+      batch: 100,
       fn: () => {
         for (const q of normalQueries) {
           currencyMod.parseCurrency(q, calcOpts);
@@ -635,6 +1101,8 @@ const main = async () => {
     {
       name: "palette:calcMath (3x)",
       group: "palette",
+      unit: "us",
+      batch: 50,
       fn: () => {
         calcMod.calculate("25% of 400", calcOpts);
         calcMod.calculate("(12 + 8) * 3.5", calcOpts);
@@ -644,6 +1112,8 @@ const main = async () => {
     {
       name: "palette:calcUnits (3x)",
       group: "palette",
+      unit: "us",
+      batch: 50,
       fn: () => {
         calcMod.calculate("10 km to miles", calcOpts);
         calcMod.calculate("72 f to c", calcOpts);
@@ -653,6 +1123,8 @@ const main = async () => {
     {
       name: "palette:calcCurrency (2x)",
       group: "palette",
+      unit: "us",
+      batch: 100,
       fn: () => {
         currencyMod.parseCurrency("100 usd to eur", calcOpts);
         currencyMod.parseCurrency("$45 + €20 in bdt", calcOpts);
@@ -661,6 +1133,8 @@ const main = async () => {
     {
       name: "palette:calcTime (3x)",
       group: "palette",
+      unit: "us",
+      batch: 50,
       fn: () => {
         timeMod.timeZoneQuery("3pm EST in BDT", dataset.now, "12", {});
         timeMod.timeZoneQuery("time in tokyo", dataset.now, "12", {});
@@ -675,6 +1149,8 @@ const main = async () => {
     {
       name: "palette:calcDate (2x)",
       group: "palette",
+      unit: "us",
+      batch: 100,
       fn: () => {
         timeMod.dateQuery("days until dec 25");
         timeMod.dateQuery("100 days from now");
@@ -683,6 +1159,8 @@ const main = async () => {
     {
       name: "palette:calcColor (2x)",
       group: "palette",
+      unit: "us",
+      batch: 200,
       fn: () => {
         colorMod.colorQuery("#ff9d52");
         colorMod.colorQuery("rgb(255, 157, 82)");
@@ -691,6 +1169,8 @@ const main = async () => {
     {
       name: "palette:matchRanges (14 rows)",
       group: "palette",
+      unit: "us",
+      batch: 50,
       fn: () => {
         for (const t of sampleTitles) {
           ranking.matchRanges(["github"], t);
@@ -701,6 +1181,8 @@ const main = async () => {
     {
       name: "palette:operators",
       group: "palette",
+      unit: "us",
+      batch: 100,
       fn: () => {
         const hosts = ["github.com", "react.dev", "stackoverflow.com"];
         operatorsMod.toneSpans("@week site:github.com filetype:ts react");
@@ -724,15 +1206,17 @@ const main = async () => {
   }
 
   const results: Record<string, TimingTuple> = {};
+  const units: Record<string, DisplayUnit> = {};
   const started = performance.now();
   for (const c of selected) {
+    units[c.name] = c.unit ?? "ms";
     results[c.name] = await timeCase(c, args.runs, args.warmup);
   }
   const elapsedMs = round2(performance.now() - started);
 
   const report: BenchReport = {
     date: new Date().toISOString(),
-    commit: gitHead(),
+    commit: gitCommit(),
     dataset: {
       history: dataset.history.length,
       bookmarks: dataset.bookmarks.length,
@@ -740,26 +1224,14 @@ const main = async () => {
       usageKeys: dataset.saturatedUsage.keys.length,
       usageBytesKb,
     },
+    heapDeltaMiB,
+    units,
     results,
     bundlesKb: readBundleSizes(),
   };
 
-  if (args.save) {
-    mkdirSync(dirname(args.save), { recursive: true });
-    await Bun.write(args.save, JSON.stringify(report, null, 2) + "\n");
-  }
-
-  if (args.json) {
-    console.log(JSON.stringify(report, null, 2));
-    return;
-  }
-
-  console.log(
-    `\nMitty Tier-1 Bench (${report.commit}) · ${selected.length} scenarios in ${(elapsedMs / 1000).toFixed(2)}s`,
-  );
-  console.log(
-    `Dataset: ${report.dataset.history} history, ${report.dataset.bookmarks} bookmarks, ${report.dataset.bangs} bangs, ${report.dataset.usageKeys} usage keys (${usageBytesKb} kB)\n`,
-  );
+  let compared: ComparisonRow[] | undefined;
+  let baseReport: BenchReport | undefined;
 
   if (args.compare) {
     if (!existsSync(args.compare)) {
@@ -768,48 +1240,89 @@ const main = async () => {
       );
       process.exit(1);
     }
-    const base = JSON.parse(await Bun.file(args.compare).text()) as BenchReport;
-    const compared = Object.entries(results)
-      .filter(([name]) => name in base.results)
-      .map(([name, head]) => compareTuples(name, base.results[name]!, head));
+    baseReport = JSON.parse(await Bun.file(args.compare).text()) as BenchReport;
+    compared = Object.entries(results)
+      .filter(([name]) => name in baseReport!.results)
+      .map(([name, head]) =>
+        compareTuples(name, baseReport!.results[name]!, head, {
+          unit: units[name] ?? "ms",
+        }),
+      );
+  }
 
+  report.visual = buildTier1Visual({
+    title: baseReport
+      ? `Tier-1 Bun Bench: ${baseReport.commit} vs ${report.commit}`
+      : `Tier-1 Bun Bench (${report.commit})`,
+    subtitle: `${selected.length} scenarios in ${(elapsedMs / 1000).toFixed(2)}s · n = ${args.runs}`,
+    baseLabel: baseReport ? `Base (${baseReport.commit})` : undefined,
+    headLabel: `Head (${report.commit})`,
+    baseReport,
+    headReport: report,
+    compared,
+  });
+
+  if (args.save) {
+    mkdirSync(dirname(args.save), { recursive: true });
+    await Bun.write(args.save, JSON.stringify(report, null, 2) + "\n");
+  }
+  if (args.html) {
+    mkdirSync(dirname(args.html), { recursive: true });
+    await Bun.write(args.html, renderHtmlReport(report.visual));
+  }
+
+  const regCount = compared ? compared.filter((r) => r.regression).length : 0;
+
+  if (args.json) {
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(regCount > 0 && !args.noFail ? 1 : 0);
+  }
+
+  console.log(
+    `\nMitty Tier-1 Bench (${report.commit}) · ${selected.length} scenarios in ${(elapsedMs / 1000).toFixed(2)}s · heap Δ ${heapDeltaMiB} MiB`,
+  );
+  console.log(
+    `Dataset: ${report.dataset.history} history, ${report.dataset.bookmarks} bookmarks, ${report.dataset.bangs} bangs, ${report.dataset.usageKeys} usage keys (${usageBytesKb} kB)\n`,
+  );
+
+  if (compared && baseReport) {
     const rows = compared.map((r) => [
       r.name,
-      `${r.base[0].toFixed(2)} / ${r.base[1].toFixed(2)}`,
-      `${r.head[0].toFixed(2)} / ${r.head[1].toFixed(2)}`,
-      formatSigned(r.p95DeltaMs, " ms"),
-      formatSigned(r.p95DeltaPercent, "%"),
+      formatPair(r.base, r.unit),
+      formatPair(r.head, r.unit),
+      formatSignedDelta(r.p50DeltaMs, r.unit),
+      formatSigned(r.p50DeltaPercent, "%"),
       r.regression ? "REGRESS" : r.improved ? "FASTER" : "ok",
     ]);
-
     console.log(
       formatTable(
         [
           "Scenario",
-          `Base ${base.commit} (p50/p95)`,
+          `Base ${baseReport.commit} (p50/p95)`,
           `Head ${report.commit} (p50/p95)`,
-          "p95 Δ",
-          "p95 %",
+          "p50 Δ",
+          "p50 %",
           "Status",
         ],
         rows,
         [false, true, true, true, true, false],
       ),
     );
-
-    const regCount = compared.filter((r) => r.regression).length;
     const impCount = compared.filter((r) => r.improved).length;
     console.log(
-      `\nSummary: ${regCount} regression(s), ${impCount} faster (rule: p95 Δ > 2ms or > 10%, ignoring < 0.2ms).`,
+      `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: p50 Δ > 10% and > floor).`,
     );
   } else {
-    const rows = Object.entries(results).map(([name, [p50, p95, max, n]]) => [
-      name,
-      `${p50.toFixed(2)} ms`,
-      `${p95.toFixed(2)} ms`,
-      `${max.toFixed(2)} ms`,
-      String(n),
-    ]);
+    const rows = Object.entries(results).map(([name, [p50, p95, max, n]]) => {
+      const u = units[name] ?? "ms";
+      return [
+        name,
+        formatValue(p50, u),
+        formatValue(p95, u),
+        formatValue(max, u),
+        String(n),
+      ];
+    });
     console.log(
       formatTable(["Scenario", "p50", "p95", "max", "n"], rows, [
         false,
@@ -827,9 +1340,10 @@ const main = async () => {
     );
   }
   if (args.save) console.log(`Saved baseline -> ${args.save}`);
+  if (args.html) console.log(`Wrote HTML visual -> ${args.html}`);
   console.log("");
+
+  process.exit(regCount > 0 && !args.noFail ? 1 : 0);
 };
 
 await main();
-// Clear any pending debounced save timers left by usage.recordUse().
-process.exit(0);

@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { browser as WxtBrowser } from "wxt/browser";
 
 // Typed browser global inside Playwright `control.evaluate()` callbacks
@@ -37,13 +37,25 @@ import {
 } from "./chrome-seed";
 import { generateDataset, type SyntheticDataset } from "./dataset";
 import {
+  formatKpiDelta,
+  renderHtmlReport,
+  rowsToReportScenarios,
+  type ReportKpi,
+  type ReportScenario,
+  type UnifiedReportData,
+} from "./report";
+import {
   compareTuples,
+  formatPair,
   formatSigned,
+  formatSignedDelta,
   formatTable,
+  formatValue,
   median,
   percentile,
   round2,
   summarize,
+  type ComparisonRow,
   type TimingTuple,
 } from "./stats";
 
@@ -147,9 +159,11 @@ interface CliArgs {
   suite: Suite;
   seed: string | null;
   out: string | null;
+  html: string | null;
   frames: boolean;
   cold: boolean;
   headless: boolean;
+  noFail: boolean;
 }
 
 const parseArgs = (argv: string[]): CliArgs => {
@@ -164,9 +178,11 @@ const parseArgs = (argv: string[]): CliArgs => {
     suite: "core",
     seed: null,
     out: null,
+    html: null,
     frames: true,
     cold: true,
     headless: false,
+    noFail: false,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -190,9 +206,12 @@ const parseArgs = (argv: string[]): CliArgs => {
       args.seed = resolve(argv[++i]!);
     } else if (a === "--out" && argv[i + 1]) {
       args.out = resolve(argv[++i]!);
+    } else if (a === "--html" && argv[i + 1]) {
+      args.html = resolve(argv[++i]!);
     } else if (a === "--no-frames") args.frames = false;
     else if (a === "--no-cold") args.cold = false;
     else if (a === "--headless") args.headless = true;
+    else if (a === "--no-fail") args.noFail = true;
     else if (a === "--help" || a === "-h") {
       console.log(`Mitty Tier-2 Playwright browser perf harness
 
@@ -205,10 +224,12 @@ Options:
   --samples <n>        Override samples per scenario per session
   --suite <name>       core | addons | usage | all (default: core, or all with --full)
   --seed <dir>         Use frozen Chrome seed folder (History + Bookmarks); synthetic if omitted
-  --out <path>         Write full JSON report to path
+  --out <path>         Write full JSON report (includes \`visual\` payload) to path
+  --html <path>        Write dark-mode HTML visual report to path
   --no-frames          Skip busy-canvas typing/scroll frame measurements
   --no-cold            Skip CDP service-worker cold restart tests
-  --headless           Run Chromium headless (headful is default for accurate frame pacing)`);
+  --headless           Run Chromium headless (headful is default for accurate frame pacing)
+  --no-fail            Exit 0 even when regressions or correctness failures occur`);
       process.exit(0);
     }
   }
@@ -812,6 +833,16 @@ const runSession = async (opts: {
       else slot.ok.push(ms);
     };
 
+    // Warm every scenario once and discard the cold sample so lazy index builds
+    // (e.g., bangWords on scoped:bangs "yuotube") don't mix cold and warm timings.
+    for (const sc of scenarios) {
+      if (sc.metric === "worker" || sc.metric === "worker_scoped") {
+        await sampleWorker(sc.q, sc.scope);
+      } else {
+        await sampleLocal(sc.q, sc.delayMs ?? 35);
+      }
+    }
+
     // Cycle through all scenarios for `args.samples` rounds.
     for (let round = 0; round < args.samples; round++) {
       for (const sc of scenarios) {
@@ -1405,21 +1436,183 @@ const main = async () => {
       aggregateSessions(v, resultsByVariant[v.id]!),
     );
 
+    const buildTier2Visual = (
+      compared?: ComparisonRow[],
+    ): UnifiedReportData => {
+      const isAB = aggregated.length === 2;
+      const base = isAB ? aggregated[0]! : undefined;
+      const head = isAB ? aggregated[1]! : aggregated[0]!;
+      const scenariosOut: ReportScenario[] = compared
+        ? rowsToReportScenarios(compared)
+        : Object.entries(head.timings).map(([name, { tuple, failures }]) => ({
+            name,
+            unit: "ms",
+            head: tuple,
+            failures,
+          }));
+
+      const kpis: ReportKpi[] = [];
+      const wgHead = head.timings["worker | github"]?.tuple;
+      const wgBase = base?.timings["worker | github"]?.tuple;
+      if (wgHead) {
+        const d = formatKpiDelta(wgBase?.[0], wgHead[0], "ms");
+        kpis.push({
+          label: "Worker github (p50)",
+          value: formatValue(wgHead[0], "ms"),
+          sub: d.sub,
+          tone: d.tone,
+        });
+      }
+
+      const openHead = head.timings["open | (empty)"]?.tuple;
+      const openBase = base?.timings["open | (empty)"]?.tuple;
+      if (openHead) {
+        const d = formatKpiDelta(openBase?.[0], openHead[0], "ms");
+        kpis.push({
+          label: "Panel Open (p50 / p95)",
+          value: formatValue(openHead[0], "ms"),
+          sub: openBase
+            ? `${d.sub} · p95 ${openBase[1].toFixed(1)} -> ${openHead[1].toFixed(1)} ms`
+            : `p95 ${openHead[1].toFixed(2)} ms`,
+          tone: d.tone,
+        });
+      }
+
+      const fastKeys = Object.keys(head.timings).filter((k) =>
+        k.startsWith("local_fast |"),
+      );
+      if (fastKeys.length) {
+        const improvedFast = compared
+          ? compared.filter(
+              (r) =>
+                r.name.startsWith("local_fast |") && r.head[0] <= r.base[0],
+            ).length
+          : fastKeys.length;
+        const fastMaxP50 = Math.max(
+          ...fastKeys.map((k) => head.timings[k]!.tuple[0]),
+        );
+        kpis.push({
+          label: `Fast-Typing (${fastKeys.length})`,
+          value: isAB
+            ? `${improvedFast} / ${fastKeys.length}`
+            : `${fastMaxP50.toFixed(2)} ms`,
+          sub: isAB
+            ? `p50 tied or faster vs ${base!.label}`
+            : "max p50 across 5ms/key queries",
+          tone: isAB && improvedFast < fastKeys.length ? "neutral" : "good",
+        });
+      }
+
+      if (head.typingFrames) {
+        const baseFrame = base?.typingFrames?.p95;
+        const delta =
+          baseFrame !== undefined ? head.typingFrames.p95 - baseFrame : 0;
+        kpis.push({
+          label: "Busy-Canvas Frames",
+          value: `${head.typingFrames.p95.toFixed(2)} ms`,
+          sub:
+            baseFrame !== undefined
+              ? `p95 vs ${baseFrame.toFixed(2)} ms · >16.7ms: ${head.typingFrames.over16_7}`
+              : `p50 ${head.typingFrames.p50.toFixed(2)} ms · >16.7ms: ${head.typingFrames.over16_7}`,
+          tone: delta > 1.5 ? "bad" : "good",
+        });
+      } else if (head.heapMedianMiB !== undefined) {
+        kpis.push({
+          label: "Service Worker Heap",
+          value: `${head.heapMedianMiB.toFixed(2)} MiB`,
+          sub: base?.heapMedianMiB
+            ? `vs ${base.heapMedianMiB.toFixed(2)} MiB (${base.label})`
+            : "median Runtime.getHeapUsage",
+          tone: "neutral",
+        });
+      }
+
+      const okHead = head.correctness.filter(
+        (c) => c.searchBangsRank === 1 && c.extensionsRank > 0 && c.githubHost,
+      ).length;
+      const notes: string[] = [
+        `Seed (${seedInfo.source}): ${seedInfo.urls} URLs, ${seedInfo.visits} visits, ${seedInfo.bookmarks} bookmarks`,
+      ];
+      if (head.heapMedianMiB !== undefined) {
+        notes.push(
+          `SW heap: ${head.heapMedianMiB} MiB${base?.heapMedianMiB !== undefined ? ` vs ${base.heapMedianMiB} MiB` : ""}`,
+        );
+      }
+      if (head.scrollFrames) {
+        notes.push(
+          `Scroll frames p95: ${head.scrollFrames.p95} ms (moved ${head.scrollFrames.movedCount}/${head.correctness.length})`,
+        );
+      }
+      if (head.usage) {
+        notes.push(
+          `Usage: used p50=${head.usage.used[0]}ms · write p50=${head.usage.write[0]}ms · store=${head.usage.storedKb}kB · batch=${head.usage.batchingPassed}`,
+        );
+      }
+      notes.push(`Correctness: ${okHead}/${head.correctness.length}`);
+
+      const regCount = compared
+        ? compared.filter((r) => r.regression).length
+        : 0;
+      const impCount = compared ? compared.filter((r) => r.improved).length : 0;
+
+      return {
+        tier: "tier2",
+        title: isAB
+          ? `Tier-2 Browser A/B: ${base!.label} vs ${head.label}`
+          : `Tier-2 Browser Perf (${head.label})`,
+        subtitle: `${schedule.length} session(s) · n = ${args.sessions * args.samples}/variant · suite=${args.suite}`,
+        baseLabel: isAB ? `${base!.label} (${base!.commit})` : undefined,
+        headLabel: `${head.label} (${head.commit})`,
+        kpis,
+        scenarios: scenariosOut,
+        notes,
+        summary: {
+          regressions: regCount,
+          improved: impCount,
+          total: scenariosOut.length,
+          correctness: `${okHead}/${head.correctness.length}`,
+        },
+      };
+    };
+
     // ---- Print report ----
     console.log("");
+    let compared: ComparisonRow[] | undefined;
+    let regCount = 0;
+    let correctnessFailed = false;
+
     if (aggregated.length === 2) {
       const [a, b] = aggregated;
+      const aSessions = resultsByVariant["A"]!;
+      const bSessions = resultsByVariant["B"]!;
       const keys = Object.keys(a!.timings);
-      const compared = keys.map((k) =>
-        compareTuples(k, a!.timings[k]!.tuple, b!.timings[k]!.tuple),
-      );
+      compared = keys.map((k) => {
+        const pairDeltasMs = aSessions
+          .map((sa, idx) => {
+            const aOk = sa.timings[k]?.ok ?? [];
+            const bOk = bSessions[idx]?.timings[k]?.ok ?? [];
+            if (!aOk.length || !bOk.length) return null;
+            return median(bOk) - median(aOk);
+          })
+          .filter((d): d is number => d !== null);
+        return compareTuples(k, a!.timings[k]!.tuple, b!.timings[k]!.tuple, {
+          unit: "ms",
+          pairDeltasMs: pairDeltasMs.length >= 2 ? pairDeltasMs : undefined,
+        });
+      });
       const rows = compared.map((r) => [
         r.name,
-        `${r.base[0].toFixed(2)} / ${r.base[1].toFixed(2)}`,
-        `${r.head[0].toFixed(2)} / ${r.head[1].toFixed(2)}`,
-        formatSigned(r.p95DeltaMs, " ms"),
-        formatSigned(r.p95DeltaPercent, "%"),
-        r.regression ? "REGRESS" : r.improved ? "FASTER" : "ok",
+        formatPair(r.base, "ms"),
+        formatPair(r.head, "ms"),
+        formatSignedDelta(r.p50DeltaMs, "ms"),
+        formatSigned(r.p50DeltaPercent, "%"),
+        r.regression
+          ? "REGRESS"
+          : r.improved
+            ? "FASTER"
+            : r.tailWarning
+              ? "tail?"
+              : "ok",
       ]);
       console.log(
         formatTable(
@@ -1427,18 +1620,18 @@ const main = async () => {
             "Scenario",
             `A: ${a!.label} (p50/p95)`,
             `B: ${b!.label} (p50/p95)`,
-            "p95 Δ",
-            "p95 %",
+            "p50 Δ",
+            "p50 %",
             "Status",
           ],
           rows,
           [false, true, true, true, true, false],
         ),
       );
-      const regCount = compared.filter((r) => r.regression).length;
+      regCount = compared.filter((r) => r.regression).length;
       const impCount = compared.filter((r) => r.improved).length;
       console.log(
-        `\nSummary: ${regCount} regression(s), ${impCount} faster across ${compared.length} scenarios.`,
+        `\nSummary: ${regCount} regression(s), ${impCount} faster across ${compared.length} scenarios (verdict: consistent p50 Δ > 10% and > 0.2ms).`,
       );
     } else {
       const a = aggregated[0]!;
@@ -1485,11 +1678,21 @@ const main = async () => {
       const okCorrect = v.correctness.filter(
         (c) => c.searchBangsRank === 1 && c.extensionsRank > 0 && c.githubHost,
       ).length;
+      if (okCorrect < v.correctness.length) correctnessFailed = true;
       parts.push(`correctness=${okCorrect}/${v.correctness.length}`);
       console.log(parts.join(" · "));
     }
 
+    const visual = buildTier2Visual(compared);
+
+    if (args.html) {
+      mkdirSync(dirname(args.html), { recursive: true });
+      await Bun.write(args.html, renderHtmlReport(visual));
+      console.log(`\nWrote HTML visual -> ${args.html}`);
+    }
+
     if (args.out) {
+      mkdirSync(dirname(args.out), { recursive: true });
       const report = {
         date: new Date().toISOString().slice(0, 10),
         format:
@@ -1505,11 +1708,17 @@ const main = async () => {
           integrityCheck: seedInfo.integrityCheck,
         },
         variants: aggregated,
+        compared,
+        visual,
       };
       await Bun.write(args.out, JSON.stringify(report, null, 2) + "\n");
-      console.log(`\nWrote JSON report -> ${args.out}`);
+      console.log(`Wrote JSON report -> ${args.out}`);
     }
     console.log("");
+
+    if ((regCount > 0 || correctnessFailed) && !args.noFail) {
+      process.exitCode = 1;
+    }
   } finally {
     cleanup();
   }
