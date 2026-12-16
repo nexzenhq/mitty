@@ -9,6 +9,6 @@ stats.html
 *.pem
 .vscode
 .ref
-perf/node_modules/
-perf/bun.lock
-perf/.local-baseline.json
+bench/node_modules/
+bench/bun.lock
+bench/.local-baseline.json

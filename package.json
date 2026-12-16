@@ -13,8 +13,8 @@
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "bench": "bun perf/scripts/bench.ts",
-    "perf:browser": "bun perf/scripts/browser.ts",
+    "bench": "bun bench/scripts/bench.ts",
+    "bench:browser": "bun bench/scripts/browser.ts",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

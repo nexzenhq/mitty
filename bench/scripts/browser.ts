@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 // Tier 2: Scripted Playwright Chromium browser perf harness for Mitty.
-// Automates perf/HARNESS.md (worker, local, local_fast, worker_scoped,
+// Automates bench/HARNESS.md (worker, local, local_fast, worker_scoped,
 // worker_cold, open, busy-canvas typing/scroll frames, SW heap, usage save,
 // add-on queries, and correctness checks) without mutating the working tree.
 //
 // Usage:
-//   bun run perf:browser                                    # quick single-build check (WORKTREE)
-//   bun run perf:browser --base main --head WORKTREE        # quick A/B comparison (2 sessions/variant)
-//   bun run perf:browser --base main --head HEAD --full     # full 6 sessions/variant (n=48) A/B run
-//   bun run perf:browser --suite all --out perf/report.json # run core + addons + usage and save JSON
-//   bun run perf:browser --seed /path/to/frozen-seed        # use a real Chrome History + Bookmarks seed
+//   bun run bench:browser                                     # quick single-build check (WORKTREE)
+//   bun run bench:browser --base main --head WORKTREE         # quick A/B comparison (2 sessions/variant)
+//   bun run bench:browser --base main --head HEAD --full      # full 6 sessions/variant (n=48) A/B run
+//   bun run bench:browser --suite all --out bench/report.json # run core + addons + usage and save JSON
+//   bun run bench:browser --seed /path/to/frozen-seed         # use a real Chrome History + Bookmarks seed
 
 import {
   cpSync,
@@ -62,7 +62,7 @@ import {
 const ROOT = resolve(import.meta.dir, "../..");
 
 // Minimal typed surface for Playwright so root `bun check` succeeds even when
-// `perf/node_modules/playwright` has not been installed yet.
+// `bench/node_modules/playwright` has not been installed yet.
 interface PwCDPSession {
   send(
     method: string,
@@ -138,13 +138,13 @@ interface PlaywrightModule {
 }
 
 const loadPlaywright = (): PlaywrightModule => {
-  const perfPkg = join(ROOT, "perf/package.json");
-  const req = createRequire(perfPkg);
+  const benchPkg = join(ROOT, "bench/package.json");
+  const req = createRequire(benchPkg);
   try {
     return req("playwright") as PlaywrightModule;
   } catch {
     console.error(
-      `Playwright is not installed in perf/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd perf && (cd perf && bunx playwright install chromium)\n`,
+      `Playwright is not installed in bench/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd bench && (cd bench && bunx playwright install chromium)\n`,
     );
     process.exit(1);
   }

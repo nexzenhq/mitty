@@ -8,7 +8,7 @@
 //   bun run bench --base main                  # alternating A,B,B,A subprocess comparison (~7s)
 //   bun run bench --base main --html out.html  # A/B comparison + dark-mode HTML visual report
 //   bun run bench --filter palette             # sub-second filtered iteration
-//   bun run bench --save [path]                # save baseline JSON (default perf/.local-baseline.json)
+//   bun run bench --save [path]                # save baseline JSON (default bench/.local-baseline.json)
 //   bun run bench --compare [path]             # compare against saved baseline JSON
 //   bun run bench --build                      # run wxt build first for fresh bundle sizes
 //   bun run bench --json                       # machine-readable JSON (includes `visual` payload)
@@ -51,7 +51,7 @@ import {
 } from "./stats";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const DEFAULT_BASELINE = join(ROOT, "perf/.local-baseline.json");
+const DEFAULT_BASELINE = join(ROOT, "bench/.local-baseline.json");
 
 interface CliArgs {
   base: string | null;
@@ -118,8 +118,8 @@ Options:
   --filter <str>     Only run scenarios whose name/group includes <str>
   --runs <n>         Samples per scenario (default: 30)
   --warmup <n>       Warmup iterations before timing (default: 5)
-  --save [path]      Save results JSON (default: perf/.local-baseline.json)
-  --compare [path]   Compare against baseline JSON (default: perf/.local-baseline.json)
+  --save [path]      Save results JSON (default: bench/.local-baseline.json)
+  --compare [path]   Compare against baseline JSON (default: bench/.local-baseline.json)
   --html <path>      Generate a dark-mode HTML visual report at <path>
   --build            Run \`bun run build\` first and report bundle sizes
   --json             Emit JSON report to stdout
@@ -246,7 +246,7 @@ const buildTier1Visual = (opts: {
     scenarios,
     notes: [
       `Dataset: ${headReport.dataset.history} history, ${headReport.dataset.bookmarks} bookmarks, ${headReport.dataset.bangs} bangs, ${headReport.dataset.usageKeys} usage keys (${headReport.dataset.usageBytesKb} kB)`,
-      `Runtime: Bun ${Bun.version} (JSC) · confirm V8/DOM wins with \`bun run perf:browser\``,
+      `Runtime: Bun ${Bun.version} (JSC) · confirm V8/DOM wins with \`bun run bench:browser\``,
     ],
     summary: {
       regressions: regCount,
@@ -325,8 +325,8 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
         join(dir, "node_modules"),
         linkType,
       );
-      mkdirSync(join(dir, "perf"), { recursive: true });
-      cpSync(join(ROOT, "perf/scripts"), join(dir, "perf/scripts"), {
+      mkdirSync(join(dir, "bench"), { recursive: true });
+      cpSync(join(ROOT, "bench/scripts"), join(dir, "bench/scripts"), {
         recursive: true,
       });
     }
@@ -342,7 +342,7 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
 
     const runOne = (dir: string, label: string): BenchReport => {
       const proc = Bun.spawnSync(
-        ["bun", "perf/scripts/bench.ts", ...childFlags],
+        ["bun", "bench/scripts/bench.ts", ...childFlags],
         { cwd: dir, stdout: "pipe", stderr: "pipe" },
       );
       if (proc.exitCode !== 0) {

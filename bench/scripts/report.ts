@@ -4,8 +4,8 @@
 // Tier-2 (Playwright browser) JSON reports.
 //
 // Usage:
-//   bun perf/scripts/report.ts <report.json> [out.html]
-//   (or pass `--html <out.html>` directly to `bun run bench` or `bun run perf:browser`)
+//   bun bench/scripts/report.ts <report.json> [out.html]
+//   (or pass `--html <out.html>` directly to `bun run bench` or `bun run bench:browser`)
 
 import { resolve } from "node:path";
 import {
@@ -400,11 +400,13 @@ export const formatKpiDelta = (
   };
 };
 
-// Standalone CLI: `bun perf/scripts/report.ts <report.json> [out.html]`
+// Standalone CLI: `bun bench/scripts/report.ts <report.json> [out.html]`
 if (import.meta.main) {
   const inputPath = process.argv[2];
   if (!inputPath) {
-    console.error("Usage: bun perf/scripts/report.ts <report.json> [out.html]");
+    console.error(
+      "Usage: bun bench/scripts/report.ts <report.json> [out.html]",
+    );
     process.exit(1);
   }
   const raw = JSON.parse(await Bun.file(resolve(inputPath)).text()) as {

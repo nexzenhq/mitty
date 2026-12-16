@@ -608,7 +608,7 @@ export const generateDataset = (options?: {
     },
   ];
 
-  // Saturated usage store matching perf/HARNESS.md:
+  // Saturated usage store matching bench/HARNESS.md:
   // 500 keys (from real history URLs), 500 items, 500 queries x 5 picks each.
   const prefixes = ["github", "react hooks", "newtab", "a"];
   const words = ["guide", "reference", "docs", "tutorial", "examples"];

@@ -1,17 +1,17 @@
 # Development log
 
 A running log of performance audits and improvements. Add each new audit as a
-dated entry at the top, with its summary data in `perf/<date>-<slug>.json` so
+dated entry at the top, with its summary data in `bench/<date>-<slug>.json` so
 later runs can be compared against it.
 
 When comparing, use the same harness and machine class. The harness is
-described in [`perf/HARNESS.md`](perf/HARNESS.md). The numbers below come
+described in [`bench/HARNESS.md`](bench/HARNESS.md). The numbers below come
 from instrumented builds, so they are not directly comparable with timings from
 a different setup.
 
 ## 2026-12-07: Typo-tolerant search fixes
 
-- **Data:** [`perf/2026-12-07-fuzzy-search-fixes.json`](perf/2026-12-07-fuzzy-search-fixes.json)
+- **Data:** [`bench/2026-12-07-fuzzy-search-fixes.json`](bench/2026-12-07-fuzzy-search-fixes.json)
 - **Builds:** main `aaee9fb` versus fuzzy-search `980ba35`
 - **Setup:** Same headful Chromium 159 and machine, six sessions per variant, alternating A/C and C/A, at least 48 valid samples for all 38 scenarios. 3662/3664 attempts succeeded, including 192 verified cold restarts.
 - **Dataset:** 18338 URLs, 46430 visits, 136 bookmarks, 8177 vocabulary words in C. Shared-read seed passed SQLite integrity checks with Chrome open.
@@ -28,7 +28,7 @@ Preliminary attempts were discarded after correcting CDP selection and diagnosti
 
 ## 2026-12-07: Typo-tolerant search
 
-- **Data:** [`perf/2026-12-07-fuzzy-search.json`](perf/2026-12-07-fuzzy-search.json)
+- **Data:** [`bench/2026-12-07-fuzzy-search.json`](bench/2026-12-07-fuzzy-search.json)
 - **Builds:** main `aaee9fb` versus fuzzy-search `a2d6cfa`
 - **Setup:** Playwright 1.65.2 Chromium 159, headful, Windows, GTX 1050 Ti at 165 Hz, 1440x900 viewport. Six sessions per variant, alternating A/B and B/A, 48 attempts per timing scenario.
 - **Dataset:** 18323 URLs, 46349 visits, 136 bookmarks, 8176 vocabulary tokens in B.
@@ -53,7 +53,7 @@ At the user's request Chrome stayed open. SQLite backup was blocked, so the froz
 ## 2026-12-06: Legacy code (vanilla JS) vs WXT version
 
 - **Report (charts):** https://y010wtzqppvz.postplan.dev/v/1
-- **Data:** [`perf/2026-12-06-wxt-migration.json`](perf/2026-12-06-wxt-migration.json)
+- **Data:** [`bench/2026-12-06-wxt-migration.json`](bench/2026-12-06-wxt-migration.json)
 - **Builds:** Legacy `170f04c`, WXT `51593ba` (#1)
 - **Setup:** Playwright Chromium 159, Windows, GTX 1050 Ti at 165 Hz, about
   15.2k history rows and 136 bookmarks, n=3 to 6 sessions per build

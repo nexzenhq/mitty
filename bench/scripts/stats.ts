@@ -45,7 +45,7 @@ export const median = (values: number[]): number => {
   return (sorted[mid - 1]! + sorted[mid]!) / 2;
 };
 
-/** Nearest-rank percentile (matches perf/HARNESS.md: ceil(p * n) - 1). */
+/** Nearest-rank percentile (matches bench/HARNESS.md: ceil(p * n) - 1). */
 export const percentile = (values: number[], p: number): number => {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -90,7 +90,7 @@ export interface VerdictOptions {
 /**
  * Verdict rule driven by p50 (stable even at n=12..30), with optional
  * multi-pair consistency check. p95 is only flagged as a tail warning when
- * n >= 40 (matching perf/HARNESS.md).
+ * n >= 40 (matching bench/HARNESS.md).
  */
 export const compareTuples = (
   name: string,
