@@ -48,7 +48,8 @@ import {
   type UnifiedReportData,
 } from "./report";
 import {
-  compareTuples,
+  browserComparison,
+  minBrowserPairs,
   verdict,
   formatPair,
   formatSigned,
@@ -232,9 +233,9 @@ const parseArgs = (argv: string[]): CliArgs => {
 Options:
   --base <ref>         Baseline git ref for A/B comparison (omit for single-build run)
   --head <ref>         Target git ref or WORKTREE (default: WORKTREE)
-  --quick              Fast iteration mode: 2 sessions/variant, 6 samples/session (default)
+  --quick              Advisory timings only: 2 sessions/variant, 6 samples/session (default)
   --full               Full HARNESS.md mode: 6 sessions/variant, 8 samples/session (n=48)
-  --sessions <n>       Override sessions per variant
+  --sessions <n>       Sessions per variant (6+ required for timing verdicts)
   --samples <n>        Override samples per scenario per session
   --suite <name>       core | addons | usage | all (default: core, or all with --full)
   --chrome-history [dir] Snapshot local Chrome History only (default: Chrome Default profile)
@@ -570,7 +571,21 @@ const buildScenarioList = (suite: Suite): ScenarioDef[] => {
     },
   ];
 
+  for (const q of ["react hooks", "a", "newta", ">", ">set"]) {
+    core.push({
+      key: `local_fast | ${q}`,
+      metric: "local_fast",
+      q,
+      delayMs: 5,
+    });
+  }
   const addons: ScenarioDef[] = [
+    {
+      key: "local_fast | 3pm EST in BDT",
+      metric: "local_fast",
+      q: "3pm EST in BDT",
+      delayMs: 5,
+    },
     {
       key: "local | 25% of 400",
       metric: "local",
@@ -796,11 +811,20 @@ const runSession = async (opts: {
         },
         scope ? { type: "query", q, scope } : { type: "query", q },
       );
-      const ms = await worker.evaluate(() => {
-        const g = globalThis as Record<string, unknown>;
-        const arr = (g.__perfWorker as { ms: number }[] | undefined) ?? [];
-        return arr[arr.length - 1]?.ms ?? null;
-      });
+      const ms = await worker.evaluate(
+        ({ q, scope }: { q: string; scope?: string }) => {
+          const g = globalThis as Record<string, unknown>;
+          const arr =
+            (g.__perfWorker as
+              | { ms: number; q?: string; scope?: string }[]
+              | undefined) ?? [];
+          return (
+            arr.findLast((entry) => entry.q === q && entry.scope === scope)
+              ?.ms ?? null
+          );
+        },
+        { q, scope },
+      );
       return typeof ms === "number" ? ms : null;
     };
 
@@ -917,9 +941,12 @@ const runSession = async (opts: {
       }
     }
 
-    // Cycle through all scenarios for `args.samples` rounds.
+    // Rotate the starting point identically on both sides of each pair.
+    // Avoid repeatedly sampling a query at the same point in the workload.
+    const stride = Math.ceil(scenarios.length / args.samples);
     for (let round = 0; round < args.samples; round++) {
-      for (const sc of scenarios) {
+      for (let i = 0; i < scenarios.length; i++) {
+        const sc = scenarios[(round * stride + i) % scenarios.length]!;
         if (sc.metric === "worker" || sc.metric === "worker_scoped") {
           record(sc.key, await sampleWorker(sc.q, sc.scope));
         } else {
@@ -937,7 +964,7 @@ const runSession = async (opts: {
       await input.fill("");
       await sleep(150);
 
-      for (let r = 0; r < args.samples; r++) {
+      for (let r = -1; r < args.samples; r++) {
         await page.keyboard.press("Escape");
         await sleep(100);
         const ms = await control.evaluate(async (tabId: number) => {
@@ -989,7 +1016,7 @@ const runSession = async (opts: {
           });
           return out?.result ?? null;
         }, targetTabId);
-        record("open | (empty)", ms);
+        if (r >= 0) record("open | (empty)", ms); // Discard the first reopen.
         await sleep(100);
       }
     }
@@ -1465,6 +1492,11 @@ const main = async () => {
       `\nMitty Tier-2 Browser Harness · suite=${args.suite} · ${args.sessions} session(s)/variant · ${args.samples} sample(s)/session`,
     );
 
+    const advisory =
+      args.base && (args.sessions < minBrowserPairs || args.samples < 4)
+        ? "Advisory timings only. Use --full for performance verdicts."
+        : null;
+    if (advisory) console.log(advisory);
     const variants: BuiltVariant[] = [];
     if (args.base) {
       console.log(
@@ -1511,6 +1543,7 @@ const main = async () => {
         `  Session ${i + 1}/${schedule.length}: ${v.id} (${v.label} @ ${v.commit})...`,
       );
       const profileDir = join(tmpRoot, `profile-${i}-${v.id}`);
+      const offset = Math.floor(i / variants.length);
       const res = await runSession({
         pw,
         variant: v,
@@ -1518,7 +1551,7 @@ const main = async () => {
         profileDir,
         dataset,
         args,
-        scenarios,
+        scenarios: [...scenarios.slice(offset), ...scenarios.slice(0, offset)],
       });
       resultsByVariant[v.id]!.push(res);
       rmSync(profileDir, { recursive: true, force: true });
@@ -1563,7 +1596,7 @@ const main = async () => {
           label: "Worker github (p50)",
           value: formatValue(wgHead[0], "ms"),
           sub: d.sub,
-          tone: d.tone,
+          tone: "neutral",
         });
       }
 
@@ -1577,7 +1610,7 @@ const main = async () => {
           sub: openBase
             ? `${d.sub} · p95 ${openBase[1].toFixed(1)} -> ${openHead[1].toFixed(1)} ms`
             : `p95 ${openHead[1].toFixed(2)} ms`,
-          tone: d.tone,
+          tone: "neutral",
         });
       }
 
@@ -1608,7 +1641,7 @@ const main = async () => {
           sub: isAB
             ? `p50 tied or faster vs ${base!.label}`
             : "max p50 across 5ms/key queries",
-          tone: isAB && improvedFast < fastKeys.length ? "neutral" : "good",
+          tone: "neutral",
         });
       }
 
@@ -1640,6 +1673,7 @@ const main = async () => {
         (c) => c.searchBangsRank === 1 && c.extensionsRank > 0 && c.githubHost,
       ).length;
       const notes: string[] = [
+        ...(advisory ? [advisory] : []),
         `${metadata.cpu} · ${metadata.os} · Chromium ${metadata.chromium} · Bun ${metadata.bun}`,
         ...aggregated.flatMap((v) =>
           Object.entries(v.timings)
@@ -1675,7 +1709,7 @@ const main = async () => {
         title: isAB
           ? `Tier-2 Browser A/B: ${base!.label} vs ${head.label}`
           : `Tier-2 Browser Perf (${head.label})`,
-        subtitle: `${schedule.length} session(s) · n = ${args.sessions * args.samples}/variant · suite=${args.suite}`,
+        subtitle: `${advisory ? "Advisory · " : ""}${schedule.length} session(s) · n = ${args.sessions * args.samples}/variant · suite=${args.suite}`,
         baseLabel: isAB ? `${base!.label} (${base!.commit})` : undefined,
         headLabel: `${head.label} (${head.commit})`,
         kpis,
@@ -1703,18 +1737,20 @@ const main = async () => {
       const bSessions = resultsByVariant["B"]!;
       const keys = Object.keys(a!.timings);
       compared = keys.map((k) => {
-        const pairDeltasMs = aSessions
-          .map((sa, idx) => {
-            const aOk = sa.timings[k]?.ok ?? [];
-            const bOk = bSessions[idx]?.timings[k]?.ok ?? [];
-            if (!aOk.length || !bOk.length) return null;
-            return median(bOk) - median(aOk);
-          })
-          .filter((d): d is number => d !== null);
-        return compareTuples(k, a!.timings[k]!.tuple, b!.timings[k]!.tuple, {
-          unit: "ms",
-          pairDeltasMs,
+        const pairs = aSessions.flatMap((sa, idx) => {
+          const baseline = sa.timings[k]?.ok ?? [];
+          const target = bSessions[idx]?.timings[k]?.ok ?? [];
+          if (!baseline.length || !target.length) return [];
+          return [{ baseMs: median(baseline), headMs: median(target) }];
         });
+        const left = a!.timings[k]!,
+          right = b!.timings[k]!;
+        const complete =
+          pairs.length === args.sessions &&
+          !left.failures &&
+          !right.failures &&
+          args.samples >= 4;
+        return browserComparison(k, left.tuple, right.tuple, pairs, complete);
       });
       const rows = compared.map((r) => {
         const failA = a!.timings[r.name]?.failures ?? 0;

@@ -15,7 +15,7 @@ export interface ComparisonRow {
   p50DeltaPercent: number;
   p95DeltaMs: number;
   p95DeltaPercent: number;
-  /** Verdict is driven by p50 (and consistency across A/B pairs when provided). */
+  sessionPairs?: SessionPair[];
   invalid: boolean;
   investigate: boolean;
   regression: boolean;
@@ -75,6 +75,10 @@ export const summarize = (
   return [round(p50), round(p95), round(max), n];
 };
 
+const minBrowserDeltaMs = 0.35;
+const minChangePercent = 15;
+export const minBrowserPairs = 6;
+
 export interface VerdictOptions {
   unit?: DisplayUnit;
   /** Minimum absolute p50 change (in ms) before flagging. */
@@ -83,8 +87,7 @@ export interface VerdictOptions {
   minPercent?: number;
   /**
    * Optional per-pair p50 deltas (head - base) from alternating A/B rounds.
-   * When provided, every pair must agree on the sign so a single machine spike
-   * never produces a false regression.
+   * Tier 1 requires agreement on the sign across at least two pairs.
    */
   pairDeltasMs?: number[];
 }
@@ -101,8 +104,8 @@ export const compareTuples = (
   opts: VerdictOptions = {},
 ): ComparisonRow => {
   const unit: DisplayUnit = opts.unit ?? "ms";
-  const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.005 : 0.35);
-  const minPercent = opts.minPercent ?? 15;
+  const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.005 : minBrowserDeltaMs);
+  const minPercent = opts.minPercent ?? minChangePercent;
 
   const invalid = !base[3] || !head[3];
   const p50DeltaMs = invalid ? 0 : round4(head[0] - base[0]);
@@ -142,6 +145,44 @@ export const compareTuples = (
     regression,
     improved,
     tailWarning,
+  };
+};
+
+export interface SessionPair {
+  baseMs: number;
+  headMs: number;
+}
+
+// Each new profile is an independent run. Repeated keystrokes in one
+// profile improve its median but do not add independent session pairs.
+export const browserComparison = (
+  name: string,
+  base: TimingTuple,
+  head: TimingTuple,
+  sessionPairs: SessionPair[],
+  complete: boolean,
+): ComparisonRow => {
+  const row = compareTuples(name, base, head);
+  const direction = Math.sign(row.p50DeltaMs);
+  const repeated = sessionPairs.filter(({ baseMs, headMs }) => {
+    const delta = (headMs - baseMs) * direction;
+    return (
+      delta >= minBrowserDeltaMs && delta > (baseMs * minChangePercent) / 100
+    );
+  }).length;
+  const confirmed =
+    complete &&
+    sessionPairs.length >= minBrowserPairs &&
+    sessionPairs.every(
+      ({ baseMs, headMs }) => Math.sign(headMs - baseMs) === direction,
+    ) &&
+    repeated >= Math.ceil((sessionPairs.length * 2) / 3);
+  return {
+    ...row,
+    sessionPairs,
+    investigate: !confirmed && (row.regression || row.improved),
+    regression: confirmed && row.regression,
+    improved: confirmed && row.improved,
   };
 };
 

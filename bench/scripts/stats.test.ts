@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { compareTuples, summarize, verdict, type TimingTuple } from "./stats";
+import {
+  browserComparison,
+  compareTuples,
+  summarize,
+  verdict,
+  type TimingTuple,
+} from "./stats";
 import { renderHtmlReport } from "./report";
 
 const base: TimingTuple = [10, 12, 16, 48];
@@ -40,4 +46,31 @@ test("a p95 warning outside the slowest ten still appears in HTML", () => {
     summary: { regressions: 0, improved: 0, total: 11 },
   });
   expect(html).toContain(">TAIL<");
+});
+
+test("browser comparisons distinguish repeated material changes from quick or noisy runs", () => {
+  const check = (values: number[], complete = true) =>
+    browserComparison(
+      "query",
+      base,
+      [12, 12, 16, 48],
+      values.map((headMs) => ({ baseMs: 10, headMs })),
+      complete,
+    );
+  const slow = [12, 12, 12, 12, 12, 12];
+  expect(check([12, 12]).investigate).toBe(true);
+  expect(check(slow, false).regression).toBe(false);
+  expect(check([12, 12, 12, 10.1, 10.2, 10.3]).investigate).toBe(true);
+  expect(check([12, 12, 12, 12, 12, 9]).regression).toBe(false);
+  expect(check(slow).regression).toBe(true);
+  const speedup = (n: number) =>
+    browserComparison(
+      "query",
+      base,
+      [8, 10, 12, 48],
+      Array.from({ length: n }, () => ({ baseMs: 10, headMs: 8 })),
+      true,
+    );
+  expect(speedup(2).improved).toBe(false);
+  expect(speedup(6).improved).toBe(true);
 });
