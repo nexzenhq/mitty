@@ -5,7 +5,7 @@ import type { ActionId, Context, Item } from "../types";
 import { clearCalc, removeCalc } from "./calcHistory";
 import { runCommand } from "./commands";
 import { removeHistory } from "./history";
-import { loadSettings } from "../settings";
+import { cachedSettings, loadSettings } from "../settings";
 import { googleUrl, hasFilters } from "./operators";
 import { closePopup } from "./popup";
 
@@ -13,15 +13,15 @@ import { closePopup } from "./popup";
  * Where a row opens. Searches with @time / @verbatim filters, and the Google
  * Search Builder's row, go to Google; other searches use the default engine.
  */
-async function urlOf(item: Item): Promise<string | undefined> {
+const urlOf = async (item: Item): Promise<string | undefined> => {
   if (item.kind !== "search" || item.url) return item.url;
-  const { searchBuilder } = await loadSettings();
+  const { searchBuilder } = cachedSettings() ?? (await loadSettings());
   return searchBuilder && hasFilters(item.title)
     ? googleUrl(item.title)
     : undefined;
-}
+};
 
-async function open(item: Item, inPlace: boolean, ctx: Context) {
+const open = async (item: Item, inPlace: boolean, ctx: Context) => {
   const fromPopup = !ctx.tabId;
   if (fromPopup) await closePopup();
   if (ctx.windowId != null) {
@@ -67,13 +67,13 @@ async function open(item: Item, inPlace: boolean, ctx: Context) {
       url,
       windowId: ctx.windowId ?? undefined,
     });
-}
+};
 
-export async function act(
+export const act = async (
   item: Item,
   action: ActionId,
   ctx: Context,
-): Promise<unknown> {
+): Promise<unknown> => {
   switch (action) {
     case "open":
       return open(item, false, ctx);
@@ -135,4 +135,4 @@ export async function act(
     case "reload":
       return browser.tabs.reload(tabId);
   }
-}
+};

@@ -20,7 +20,7 @@ export interface PaletteAction {
 // available through the menu there.
 const removeKeys = navigator.platform.startsWith("Mac") ? "ctrl+x" : "";
 
-export function actionsFor(item: Item | undefined): PaletteAction[] {
+export const actionsFor = (item: Item | undefined): PaletteAction[] => {
   if (!item) return [];
   if (item.kind === "timeCorrection") {
     return [
@@ -237,4 +237,4 @@ export function actionsFor(item: Item | undefined): PaletteAction[] {
     });
   }
   return list;
-}
+};

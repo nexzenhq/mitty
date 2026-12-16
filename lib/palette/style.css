@@ -400,6 +400,17 @@ kbd {
   color: var(--pill-fg);
 
   .hint {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 3px;
+    }
+
     display: flex;
     align-items: center;
     gap: 8px;

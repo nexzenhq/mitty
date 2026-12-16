@@ -11,7 +11,7 @@ const QUERY = new RegExp(
 let cachedLocalCity: string | undefined;
 
 /** The place a weather query asks about, or null. */
-export function weatherPlace(q: string): string | null {
+export const weatherPlace = (q: string): string | null => {
   const text = q.trim().replace(/\s+/g, " ");
   if (BARE.test(text)) {
     // Your time zone names a nearby city, e.g. Asia/Dhaka.
@@ -26,14 +26,14 @@ export function weatherPlace(q: string): string | null {
   const m = QUERY.exec(text);
   const place = (m?.[1] ?? m?.[2])?.trim();
   return place && place.length >= 2 ? place : null;
-}
+};
 
 // Countries that use Fahrenheit.
 const FAHRENHEIT = new Set(["US", "LR", "MM", "BS", "KY", "PW", "FM", "MH"]);
 
 let cachedAutoUnit: "c" | "f" | undefined;
 
-export function weatherUnit(setting: "auto" | "c" | "f"): "c" | "f" {
+export const weatherUnit = (setting: "auto" | "c" | "f"): "c" | "f" => {
   if (setting !== "auto") return setting;
   if (cachedAutoUnit) return cachedAutoUnit;
   try {
@@ -43,13 +43,13 @@ export function weatherUnit(setting: "auto" | "c" | "f"): "c" | "f" {
     cachedAutoUnit = "c";
   }
   return cachedAutoUnit;
-}
+};
 
 /** Icon and words for a WMO weather code. */
-export function describe(
+export const describe = (
   code: number,
   day = true,
-): [icon: string, text: string] {
+): [icon: string, text: string] => {
   if (code === 0) return [day ? "☀️" : "🌙", "Clear"];
   if (code === 1) return [day ? "🌤️" : "🌙", "Mainly Clear"];
   if (code === 2) return [day ? "⛅" : "☁️", "Partly Cloudy"];
@@ -66,4 +66,4 @@ export function describe(
   if (code === 95) return ["⛈️", "Thunderstorm"];
   if (code === 96 || code === 99) return ["⛈️", "Thunderstorm with Hail"];
   return ["🌡️", "Unknown"];
-}
+};

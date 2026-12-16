@@ -12,7 +12,7 @@ const GLYPH: Record<string, string> = {
 export const keyLabels = (spec: string) =>
   spec.split("+").map((k) => GLYPH[k] || k.toUpperCase());
 
-export function keyMatches(spec: string, e: KeyboardEvent): boolean {
+export const keyMatches = (spec: string, e: KeyboardEvent): boolean => {
   const parts = spec.split("+");
   const key = parts.pop();
   const want = new Set(parts);
@@ -27,4 +27,4 @@ export function keyMatches(spec: string, e: KeyboardEvent): boolean {
     e.altKey === want.has("alt") &&
     e.ctrlKey === want.has("ctrl")
   );
-}
+};

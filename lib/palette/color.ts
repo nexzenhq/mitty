@@ -30,7 +30,15 @@ const alpha = (text: string | undefined) =>
       ? parseFloat(text) / 100
       : parseFloat(text);
 
-function parse(text: string): [Rgba, Format] | null {
+const fromHsl = (h: number, s: number, l: number) => {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) =>
+    255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
+  return { r: f(0), g: f(8), b: f(4) };
+};
+
+const parse = (text: string): [Rgba, Format] | null => {
   const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(text);
   if (hex) {
     let h = hex[1]!;
@@ -54,17 +62,9 @@ function parse(text: string): [Rgba, Format] | null {
     return [{ ...fromHsl(h!, s! / 100, l! / 100), a: alpha(hsl[4]) }, "hsl"];
   }
   return null;
-}
+};
 
-function fromHsl(h: number, s: number, l: number) {
-  const k = (n: number) => (n + h / 30) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) =>
-    255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
-  return { r: f(0), g: f(8), b: f(4) };
-}
-
-function toHsl({ r, g, b }: Rgba) {
+const toHsl = ({ r, g, b }: Rgba) => {
   const [rr, gg, bb] = [r / 255, g / 255, b / 255];
   const max = Math.max(rr, gg, bb);
   const min = Math.min(rr, gg, bb);
@@ -78,11 +78,11 @@ function toHsl({ r, g, b }: Rgba) {
     else h = (rr - gg) / d + 4;
   }
   return { h: (h * 60 + 360) % 360, s: s * 100, l: l * 100 };
-}
+};
 
 const round = (n: number) => Math.round(n * 10) / 10;
 
-function format(c: Rgba, to: Format) {
+const format = (c: Rgba, to: Format) => {
   const a = c.a < 1 ? round(c.a * 100) / 100 : undefined;
   if (to === "hex") {
     const parts = [c.r, c.g, c.b, ...(a === undefined ? [] : [c.a * 255])];
@@ -98,12 +98,12 @@ function format(c: Rgba, to: Format) {
   const { h, s, l } = toHsl(c);
   const hsl = `${round(h)}, ${round(s)}%, ${round(l)}%`;
   return a === undefined ? `hsl(${hsl})` : `hsla(${hsl}, ${a})`;
-}
+};
 
 const NAMES: Record<Format, string> = { hex: "HEX", rgb: "RGB", hsl: "HSL" };
 
 /** A color, converted to the target format, or to hex (from hex, to RGB). */
-export function colorQuery(q: string): (Calc & { swatch: string }) | null {
+export const colorQuery = (q: string): (Calc & { swatch: string }) | null => {
   const trimmed = q.trim();
   const c = trimmed[0];
   if (c !== "#" && c !== "r" && c !== "R" && c !== "h" && c !== "H")
@@ -122,4 +122,4 @@ export function colorQuery(q: string): (Calc & { swatch: string }) | null {
     words: NAMES[to],
     swatch: format(color, "rgb"),
   };
-}
+};

@@ -4,6 +4,11 @@ import { mountSettings, ToggleRow } from "@/components/settings";
 import { openOnNewTab, suggestions } from "@/components/pages";
 import { Button, Card, Title } from "@/components/ui";
 
+const handleOpenSettings = async () => {
+  if (await browser.runtime.sendMessage({ type: "openSettings" }))
+    window.close();
+};
+
 mountSettings(({ settings }) => (
   <main className="settings-surface w-[348px] px-3 pb-3">
     <header className="flex items-center gap-3 px-2 pt-6 pb-4">
@@ -13,10 +18,7 @@ mountSettings(({ settings }) => (
         className="ml-auto size-9 shrink-0 bg-transparent p-0 ring-0 hover:bg-transparent hover:text-apricot"
         aria-label="Open settings"
         title="Open settings"
-        onClick={async () => {
-          if (await browser.runtime.sendMessage({ type: "openSettings" }))
-            window.close();
-        }}
+        onClick={handleOpenSettings}
       >
         <SettingsIcon size={28} aria-hidden="true" />
       </Button>
