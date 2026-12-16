@@ -12,7 +12,7 @@ Mitty uses a two-tier perf workflow:
 2. **Tier 2 (`bun run perf:browser`):** Scripted Playwright Chromium harness in [perf/scripts/browser.ts](scripts/browser.ts) automating the full browser methodology below (interleaved A/B builds in temp dirs, per-scenario warm-up before timing, CDP `ServiceWorker.stopWorker` cold starts, busy-canvas typing/scroll frames, SW heap, saturated usage batching, add-ons, and correctness checks):
    - One-time setup (isolated in `perf/`, keeps root `node_modules` lean):
      ```sh
-     bun install --cwd perf && bun --cwd perf x playwright install chromium
+     bun install --cwd perf && (cd perf && bunx playwright install chromium)
      ```
    - Usage:
      ```sh

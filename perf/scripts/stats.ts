@@ -113,16 +113,11 @@ export const compareTuples = (
   const allSlower = !pairs || pairs.every((d) => d > 0);
   const allFaster = !pairs || pairs.every((d) => d < 0);
 
-  const absThreshold = unit === "us" ? 0.05 : 2;
   const regression =
-    allSlower &&
-    p50DeltaMs >= minAbsMs &&
-    (p50DeltaMs > absThreshold || p50DeltaPercent > minPercent);
+    allSlower && p50DeltaMs >= minAbsMs && p50DeltaPercent > minPercent;
 
   const improved =
-    allFaster &&
-    -p50DeltaMs >= minAbsMs &&
-    (-p50DeltaMs > absThreshold || -p50DeltaPercent > minPercent);
+    allFaster && -p50DeltaMs >= minAbsMs && -p50DeltaPercent > minPercent;
 
   const enoughForP95 = Math.min(base[3], head[3]) >= 40;
   const tailWarning =

@@ -144,7 +144,7 @@ const loadPlaywright = (): PlaywrightModule => {
     return req("playwright") as PlaywrightModule;
   } catch {
     console.error(
-      `Playwright is not installed in perf/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd perf && bun --cwd perf x playwright install chromium\n`,
+      `Playwright is not installed in perf/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd perf && (cd perf && bunx playwright install chromium)\n`,
     );
     process.exit(1);
   }
