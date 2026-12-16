@@ -9,3 +9,5 @@ stats.html
 *.pem
 .vscode
 .ref
+bench/node_modules/
+bench/.local-baseline.json

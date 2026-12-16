@@ -7,6 +7,9 @@ import { currencyFlag } from "./lib/palette/currency";
 // Icons come from public/icon-<size>.png and the version from package.json.
 export default defineConfig({
   vite: () => ({
+    define: {
+      __MITTY_PERF__: JSON.stringify(process.env.MITTY_PERF === "1"),
+    },
     plugins: [tailwindcss()],
     resolve: {
       alias: {

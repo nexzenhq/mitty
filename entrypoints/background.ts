@@ -27,6 +27,10 @@ const OVERLAY = "/overlay.js";
 // Listeners are registered synchronously in main() so Chrome can wake the
 // worker for them.
 export default defineBackground(() => {
+  if (typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__) {
+    globalThis.__boot = Math.random();
+    globalThis.__perfWorker = [];
+  }
   registerHistory();
   registerBangs();
   registerBookmarks();
@@ -72,35 +76,51 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener(
     (msg: Message, sender: Browser.runtime.MessageSender, reply) => {
+      const perfStart =
+        typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__
+          ? performance.now()
+          : 0;
+      const done =
+        typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__
+          ? (res?: unknown) => {
+              if (msg.type === "query") {
+                globalThis.__perfWorker?.push({
+                  type: msg.type,
+                  q: msg.q,
+                  scope: msg.scope,
+                  ms: performance.now() - perfStart,
+                });
+              }
+              reply(res);
+            }
+          : reply;
       const ctx: Context = sender.tab
         ? { windowId: sender.tab.windowId, tabId: sender.tab.id ?? null }
         : { windowId: originWindowId(), tabId: null };
       switch (msg.type) {
         case "openSettings":
           openSettings().then(
-            () => reply(true),
-            () => reply(false),
+            () => done(true),
+            () => done(false),
           );
           return true;
         case "query":
-          (msg.scope ? scopedQuery(msg.q, msg.scope) : query(msg.q)).then(
-            reply,
-          );
+          (msg.scope ? scopedQuery(msg.q, msg.scope) : query(msg.q)).then(done);
           return true;
         case "suggest":
-          suggest(msg.q).then(reply);
+          suggest(msg.q).then(done);
           return true;
         case "currencyRate":
-          currencyRate(msg.from, msg.to).then(reply, () => reply(null));
+          currencyRate(msg.from, msg.to).then(done, () => done(null));
           return true;
         case "currencyUsed":
           recordCurrency(msg.to).then(
-            () => reply(true),
-            () => reply(false),
+            () => done(true),
+            () => done(false),
           );
           return true;
         case "weather":
-          weather(msg.place, msg.unit).then(reply, () => reply(null));
+          weather(msg.place, msg.unit).then(done, () => done(null));
           return true;
         case "calcUsed":
           loadSettings().then((s) => {
@@ -111,15 +131,25 @@ export default defineBackground(() => {
           saveDraft(msg.draft).catch(() => {});
           return;
         case "draft":
-          loadDraft().then(reply, () => reply(null));
+          loadDraft().then(done, () => done(null));
           return true;
         case "act":
           act(msg.item, msg.action, ctx)
             .catch(() => {})
-            .then(() => reply(true));
+            .then(() => done(true));
           return true;
         case "used":
-          recordUse(msg.q, msg.item);
+          if (typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__) {
+            recordUse(msg.q, msg.item).then(() => {
+              globalThis.__perfWorker?.push({
+                type: "used",
+                q: msg.q,
+                ms: performance.now() - perfStart,
+              });
+            });
+          } else {
+            recordUse(msg.q, msg.item);
+          }
           return;
         case "close":
           closePopup();

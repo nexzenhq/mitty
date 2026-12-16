@@ -51,7 +51,7 @@ interface Stored {
   picks: [query: string, rows: Row[]][];
 }
 
-function pack(u: Usage): Stored {
+export function pack(u: Usage = usage): Stored {
   const keys: string[] = [];
   const index = new Map<string, number>();
   const row = (key: string, { n, last }: Use): Row => {
@@ -114,6 +114,16 @@ function scheduleSave() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
+    if (typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__) {
+      const t0 = performance.now();
+      const packed = pack(usage);
+      const writes = (globalThis.__perfUsageWrites ??= []);
+      browser.storage.local.set({ [STORE_KEY]: packed }).then(
+        () => writes.push({ ms: performance.now() - t0, ok: true }),
+        () => writes.push({ ms: performance.now() - t0, ok: false }),
+      );
+      return;
+    }
     browser.storage.local.set({ [STORE_KEY]: pack(usage) }).catch(() => {});
   }, SAVE_DELAY);
 }
