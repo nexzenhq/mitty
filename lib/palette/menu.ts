@@ -2,7 +2,7 @@
 
 import type { Item } from "../types";
 import type { PaletteAction } from "./actions";
-import { el, keysEl } from "./dom";
+import { bindListbox, el, keysEl, syncActiveOption } from "./dom";
 
 export interface ActionMenu {
   readonly el: HTMLDivElement;
@@ -28,9 +28,10 @@ export const openActionMenu = (opts: {
   box.setAttribute("aria-label", "Actions");
   const title = el("div", "title", item?.title || item?.url || "");
   const ul = el("ul");
-  ul.setAttribute("role", "menu");
+  ul.setAttribute("aria-label", "Actions");
   const search = el("div", "search");
   const mInput = el("input");
+  bindListbox(mInput, ul, "actions");
   mInput.placeholder = "Search for actions...";
   mInput.setAttribute("aria-label", "Search for actions");
   mInput.spellcheck = false;
@@ -51,6 +52,8 @@ export const openActionMenu = (opts: {
   let sel = 0;
 
   const paint = () => {
+    if (!shown.length) return;
+    syncActiveOption(mInput, ul, sel);
     [...ul.children].forEach((li, i) => {
       const selected = i === sel;
       li.classList.toggle("on", selected);
@@ -62,12 +65,17 @@ export const openActionMenu = (opts: {
   const render = () => {
     ul.replaceChildren();
     if (!shown.length) {
-      ul.append(el("div", "empty", "No matching actions"));
+      syncActiveOption(mInput, ul, sel);
+      const empty = el("li", "empty", "No matching actions");
+      empty.setAttribute("role", "option");
+      empty.setAttribute("aria-disabled", "true");
+      ul.append(empty);
       return;
     }
     shown.forEach((a, i) => {
       const li = el("li", i === sel ? "on" : "");
-      li.setAttribute("role", "menuitem");
+      li.id = `action-${i}`;
+      li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === sel));
       li.append(
         el("span", "glyph", a.glyph),
@@ -85,6 +93,7 @@ export const openActionMenu = (opts: {
       li.addEventListener("click", handleClick);
       ul.append(li);
     });
+    syncActiveOption(mInput, ul, sel);
   };
 
   const handleInput = () => {

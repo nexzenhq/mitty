@@ -25,7 +25,14 @@ import {
   type ForecastState,
 } from "./cards";
 import { convertCurrency, parseCurrency } from "./currency";
-import { el, hostname, keysEl, marked } from "./dom";
+import {
+  bindListbox,
+  el,
+  hostname,
+  keysEl,
+  marked,
+  syncActiveOption,
+} from "./dom";
 import {
   COMMAND_SVG,
   GOOGLE_SVG,
@@ -173,6 +180,7 @@ export const startPalette = () => {
       .filter(Boolean);
     items.forEach((item, i) => {
       const li = el("li", i === sel ? "on" : "");
+      li.id = `result-${i}`;
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === sel));
       li.dataset.kind = item.kind;
@@ -191,6 +199,7 @@ export const startPalette = () => {
       li.addEventListener("click", handleRowClick);
       list.append(li);
     });
+    syncActiveOption(input, list, sel);
     renderFoot();
     requestAnimationFrame(updateFade);
 
@@ -279,12 +288,17 @@ export const startPalette = () => {
   }
 
   function renderFoot() {
+    const focused = host?.shadowRoot?.activeElement;
+    const restore =
+      focused && foot.contains(focused)
+        ? focused.getAttribute("aria-label")
+        : null;
     foot.replaceChildren();
     const item = items[sel];
     const primary = actionsFor(item)[0];
     if (primary) {
-      const p = el("span", "hint");
-      p.setAttribute("role", "button");
+      const p = el("button", "hint");
+      p.type = "button";
       p.setAttribute("aria-label", primary.title);
       p.append(el("span", "primary", primary.title), keysEl("enter"));
       const handlePrimaryClick = () => runAction(item, primary);
@@ -293,24 +307,31 @@ export const startPalette = () => {
     }
     // Always shown; dimmed until there's text to search.
     {
-      const g = el("span", input.value.trim() ? "hint" : "hint off");
-      g.setAttribute("role", "button");
+      const g = el("button", input.value.trim() ? "hint" : "hint off");
+      g.type = "button";
       g.setAttribute("aria-label", "Search Google");
       const label = el("span", "with-ico", "Search");
       label.insertAdjacentHTML("beforeend", GOOGLE_SVG);
+      g.disabled = !input.value.trim();
       g.title = "Search Google";
       g.append(label, keysEl("meta+enter"));
       const handleSearchClick = () => searchTyped();
       g.addEventListener("click", handleSearchClick);
       foot.append(g);
     }
-    const a = el("span", "hint");
-    a.setAttribute("role", "button");
+    const a = el("button", "hint");
+    a.type = "button";
     a.setAttribute("aria-label", "Actions");
     a.append(el("span", null, "Actions"), keysEl("meta+k"));
     const handleActionsClick = () => toggleMenu();
     a.addEventListener("click", handleActionsClick);
     foot.append(a);
+    if (restore) {
+      const button = [
+        ...foot.querySelectorAll<HTMLButtonElement>("button:enabled"),
+      ].find((b) => b.getAttribute("aria-label") === restore);
+      (button ?? input).focus();
+    }
   }
 
   // Search the typed text, whatever row is selected.
@@ -344,6 +365,7 @@ export const startPalette = () => {
       li.setAttribute("aria-selected", String(selected));
     });
     list.children[sel]?.scrollIntoView({ block: "nearest" });
+    syncActiveOption(input, list, sel);
     renderFoot();
   }
 
@@ -739,6 +761,16 @@ export const startPalette = () => {
     if (!host || e.target !== host) return;
     e.stopImmediatePropagation();
 
+    const focused = host.shadowRoot?.activeElement;
+    if (
+      focused instanceof HTMLButtonElement &&
+      (e.key === "Enter" || e.key === " ") &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    )
+      return;
+
     // A selection always takes priority over the Mac Ctrl+X row action.
     const field = menu?.input ?? input;
     if (keyMatches("ctrl+x", e) && field.selectionStart !== field.selectionEnd)
@@ -775,23 +807,40 @@ export const startPalette = () => {
     // Tab completes the selected bang hint or operator, or the first shown.
     if (
       !menu &&
+      focused === input &&
       e.key === "Tab" &&
       !e.shiftKey &&
       !e.metaKey &&
       !e.altKey &&
       !e.ctrlKey
     ) {
-      e.preventDefault();
       // On the forecast, Tab flips between Today and This Week.
       if (items[sel]?.kind === "weather" && forecast) {
+        e.preventDefault();
         setForecastTab(forecast.tab === "today" ? "week" : "today");
         return;
       }
       const isHint = (i: Item | undefined) =>
         i?.kind === "bangHint" || i?.kind === "operator";
       const hint = isHint(items[sel]) ? items[sel] : items.find(isHint);
-      if (hint?.kind === "operator") insertOperator(hint);
-      else if (hint) completeBang(hint);
+      if (hint) {
+        e.preventDefault();
+        if (hint.kind === "operator") insertOperator(hint);
+        else completeBang(hint);
+        return;
+      }
+    }
+
+    if (e.key === "Tab") {
+      const first = chip.hidden ? input : chip;
+      if (menu) e.preventDefault();
+      else if (focused === (e.shiftKey ? first : foot.lastElementChild)) {
+        e.preventDefault();
+        (e.shiftKey
+          ? foot.querySelector<HTMLButtonElement>("button:last-child")
+          : first
+        )?.focus();
+      }
       return;
     }
 
@@ -898,10 +947,7 @@ export const startPalette = () => {
     bar.innerHTML = MITTY_SVG;
     input = el("input");
     input.placeholder = ROOT_PLACEHOLDER;
-    input.setAttribute("role", "combobox");
     input.setAttribute("aria-label", "Search");
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("aria-expanded", "true");
     chip = el("button", "scope");
     chip.type = "button";
     chip.hidden = true;
@@ -918,7 +964,7 @@ export const startPalette = () => {
     input.addEventListener("scroll", handleScrollSync, { passive: true });
     input.addEventListener("keyup", handleScrollSync);
     list = el("ul", "results");
-    list.setAttribute("role", "listbox");
+    bindListbox(input, list, "results");
     list.setAttribute("aria-label", "Results");
     const handleListScroll = () => updateFade();
     list.addEventListener("scroll", handleListScroll, { passive: true });
