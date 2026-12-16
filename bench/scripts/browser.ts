@@ -31,6 +31,8 @@ import type { browser as WxtBrowser } from "wxt/browser";
 declare const chrome: typeof WxtBrowser;
 import {
   applySeedToProfile,
+  defaultChromeProfile,
+  snapshotChromeHistory,
   inspectSeed,
   populateSyntheticSeed,
   type SeedInfo,
@@ -162,6 +164,7 @@ interface CliArgs {
   samples: number;
   suite: Suite;
   seed: string | null;
+  chromeHistory: string | null;
   out: string | null;
   html: string | null;
   frames: boolean;
@@ -181,6 +184,7 @@ const parseArgs = (argv: string[]): CliArgs => {
     samples: 6,
     suite: "core",
     seed: null,
+    chromeHistory: null,
     out: null,
     html: null,
     frames: true,
@@ -206,6 +210,12 @@ const parseArgs = (argv: string[]): CliArgs => {
       } else {
         throw new Error(`Invalid --suite "${s}". Use: core|addons|usage|all`);
       }
+    } else if (a === "--chrome-history") {
+      const next = argv[i + 1];
+      args.chromeHistory =
+        next && !next.startsWith("--")
+          ? resolve(argv[++i]!)
+          : defaultChromeProfile();
     } else if (a === "--seed" && argv[i + 1]) {
       args.seed = resolve(argv[++i]!);
     } else if (a === "--out" && argv[i + 1]) {
@@ -227,6 +237,7 @@ Options:
   --sessions <n>       Override sessions per variant
   --samples <n>        Override samples per scenario per session
   --suite <name>       core | addons | usage | all (default: core, or all with --full)
+  --chrome-history [dir] Snapshot local Chrome History only (default: Chrome Default profile)
   --seed <dir>         Use frozen Chrome seed folder (History + Bookmarks); synthetic if omitted
   --out <path>         Write full JSON report (includes \`visual\` payload) to path
   --html <path>        Write dark-mode HTML visual report to path
@@ -238,6 +249,8 @@ Options:
     }
   }
 
+  if (args.seed && args.chromeHistory)
+    throw new Error("Choose either --seed or --chrome-history.");
   if (full) {
     args.sessions = sessionsOverride ?? 6;
     args.samples = samplesOverride ?? 8;
@@ -674,6 +687,9 @@ const runSession = async (opts: {
       `--disable-extensions-except=${variant.extDir}`,
       `--load-extension=${variant.extDir}`,
       "--disable-background-networking",
+      ...(args.chromeHistory || args.seed
+        ? ["--host-resolver-rules=MAP * ~NOTFOUND"]
+        : []),
       "--no-first-run",
       "--no-default-browser-check",
     ],
@@ -688,6 +704,20 @@ const runSession = async (opts: {
     // Open control page on extension origin (can call chrome.* APIs).
     const control = await ctx.newPage();
     await control.goto(`${origin}/manifest.json`);
+
+    if (args.chromeHistory || args.seed) {
+      const hasHistory = await control.evaluate(async () =>
+        (
+          await chrome.history.search({
+            text: "",
+            startTime: 0,
+            maxResults: 10,
+          })
+        ).some((item) => item.url?.startsWith("http")),
+      );
+      if (!hasHistory)
+        throw new Error("Chromium loaded no web history from the snapshot.");
+    }
 
     // Seed synthetic bangs into chrome.storage.local when not already cached,
     // since --disable-background-networking prevents fetching bang.js.
@@ -1447,9 +1477,14 @@ const main = async () => {
       variants.push(prepareBuild("A", args.head, tmpRoot));
     }
 
-    const seedInfo = args.seed
-      ? await inspectSeed(args.seed, "real")
-      : await initSyntheticSeed(pw, tmpRoot, dataset, args.headless);
+    const seedInfo = args.chromeHistory
+      ? await snapshotChromeHistory(
+          args.chromeHistory,
+          join(tmpRoot, "history-seed"),
+        )
+      : args.seed
+        ? await inspectSeed(args.seed, "real")
+        : await initSyntheticSeed(pw, tmpRoot, dataset, args.headless);
 
     console.log(
       `Seed (${seedInfo.source}): ${seedInfo.urls} URLs, ${seedInfo.visits} visits, ${seedInfo.bookmarks} bookmarks (integrity=${seedInfo.integrityCheck})`,
@@ -1494,7 +1529,10 @@ const main = async () => {
     );
 
     const metadata = {
-      ...environment(dataset, args.seed ?? undefined),
+      ...environment(
+        dataset,
+        seedInfo.source === "real" ? seedInfo.dir : undefined,
+      ),
       chromium: resultsByVariant.A![0]!.chromium,
       headless: args.headless,
     };

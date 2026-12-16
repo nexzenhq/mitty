@@ -6,7 +6,14 @@
 // inserts our deterministic ~18.3k synthetic URLs and visits in one transaction.
 
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SyntheticBookmark, SyntheticDataset } from "./dataset";
 
@@ -163,6 +170,75 @@ export const inspectSeed = async (
   } finally {
     db.close();
   }
+};
+
+export const defaultChromeProfile = () => {
+  const home = homedir();
+  switch (process.platform) {
+    case "win32":
+      return join(
+        process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
+        "Google",
+        "Chrome",
+        "User Data",
+        "Default",
+      );
+    case "darwin":
+      return join(
+        home,
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome",
+        "Default",
+      );
+    case "linux":
+      return join(
+        process.env.XDG_CONFIG_HOME ?? join(home, ".config"),
+        "google-chrome",
+        "Default",
+      );
+    default:
+      throw new Error(
+        "Specify --chrome-history <profile directory> on this platform.",
+      );
+  }
+};
+
+// Only open the disposable copy with SQLite. Chrome may hold an exclusive
+// lock on Windows. Reject copies made during a write or journal recovery.
+export const snapshotChromeHistory = async (
+  profile: string,
+  destination: string,
+) => {
+  mkdirSync(destination, { mode: 0o700 });
+  const files = ["History", "History-wal", "History-journal"];
+  const stamps = () =>
+    files.map((name) => {
+      const stat = statSync(join(profile, name), {
+        throwIfNoEntry: false,
+        bigint: true,
+      });
+      return stat ? [stat.ino, stat.size, stat.mtimeNs].join("/") : null;
+    });
+  const before = stamps();
+  if (!before[0])
+    throw new Error(
+      "Chrome History not found. Specify --chrome-history <profile directory>.",
+    );
+  for (const [i, name] of files.entries()) {
+    if (before[i]) copyFileSync(join(profile, name), join(destination, name));
+  }
+  if (stamps().some((stamp, i) => stamp !== before[i]))
+    throw new Error(
+      "Chrome History changed during the snapshot. Retry with Chrome closed.",
+    );
+  const info = await inspectSeed(destination, "real");
+  if (info.integrityCheck !== "ok" || !info.urls || !info.visits)
+    throw new Error(
+      "Chrome History is empty or inconsistent. Retry with Chrome closed.",
+    );
+  return info;
 };
 
 /**

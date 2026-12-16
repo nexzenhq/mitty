@@ -20,6 +20,7 @@ Mitty uses a two-tier benchmarking workflow to measure performance (perf):
      bun run bench:browser --base main --head WORKTREE               # quick A/B (2 sessions/variant)
      bun run bench:browser --base main --head HEAD --full            # full A/B (6 sessions/variant, n=48)
      bun run bench:browser --base main --html /tmp/browser.html      # A/B + dark-mode HTML visual report
+     bun run bench:browser --chrome-history --base main          # snapshot local Chrome Default history
      bun run bench:browser --seed /path/to/seed --out bench/out.json # use frozen real Chrome seed
      ```
    - Any saved Tier-1 or Tier-2 JSON report can also be converted to an HTML visual anytime via `bun bench/scripts/report.ts <report.json> [out.html]`.
@@ -87,6 +88,10 @@ Never instrument the working tree.
 4. Load `<copy>/.output/chrome-mv3`.
 
 The instrumentation edits are string replacements, so they only work once. Recopy the source before re-instrumenting. Normalize CRLF line endings first, or the replacements miss on Windows.
+
+## Local Chrome history
+
+Use `--chrome-history` for the local Chrome Default profile or `--chrome-history "/path/to/Profile 1"` for a specific profile directory. The harness snapshots only History and its SQLite journals in a temporary directory and checks integrity before reusing it for every session. It never launches the source profile. If Chrome locks or changes the database during copying, close Chrome and retry. Synthetic data remains the default. Use `--seed` separately for an existing frozen dataset that may also contain bookmarks.
 
 ## Profile seeding
 
