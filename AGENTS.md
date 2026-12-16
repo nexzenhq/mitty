@@ -31,7 +31,7 @@ The most common defect in this repo is a change that works on the path you teste
 
 ## Verifying
 
-- Before handing back or pushing, run `bun run check`, `bun run lint`, `bun run format:check`, and `bun test tests/`. Also run `bun run build` when changing entrypoints, `wxt.config.ts`, or assets.
+- Before handing back or pushing, run `bun run verify` (runs `check`, `lint`, `format:check`, and `test`). Also run `bun run build && bun run size` when changing entrypoints, `wxt.config.ts`, dependencies, or assets.
 - Add tests to `tests/` only for real user-facing behavior or non-trivial regressions. Skip smoke tests and standalone test files for tiny fixes.
 - For search, ranking, or overlay performance changes, compare against main with `bun run bench` using [bench/HARNESS.md](bench/HARNESS.md).
 - For UI changes, load `.output/chrome-mv3` in Chrome and walk the changed flow across the overlay, fallback panel, popup, and options page before calling it done. Use WXT's throwaway profile for this instead of Playwright or Puppeteer.
@@ -78,3 +78,5 @@ The most common defect in this repo is a change that works on the path you teste
 ## how to use reference github repo link
 
 When the user provides a GitHub repo link as a reference, you may clone it inside ./.ref/ without Git metadata so there's no Git conflict with the main repo. After cloning, thoroughly analyze the code, especially any code related to the user's request, but DO NOT TRY TO RUN THE CODE in it unless explicitly ordered by the user.
+
+---
