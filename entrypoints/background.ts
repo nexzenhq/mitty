@@ -15,7 +15,7 @@ import {
   registerPopup,
 } from "@/lib/background/popup";
 import { recordCalc } from "@/lib/background/calcHistory";
-import { loadSettings } from "@/lib/settings";
+import { cachedSettings, loadSettings } from "@/lib/settings";
 import { weather } from "@/lib/background/weather";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
@@ -60,7 +60,7 @@ export default defineBackground(() => {
       return;
     }
 
-    if (!(await loadSettings()).openOnNewTab) return;
+    if (!(cachedSettings() ?? (await loadSettings())).openOnNewTab) return;
 
     const siblings = await browser.tabs.query({ windowId: newTab.windowId });
     const [prev] = siblings
@@ -122,11 +122,17 @@ export default defineBackground(() => {
         case "weather":
           weather(msg.place, msg.unit).then(done, () => done(null));
           return true;
-        case "calcUsed":
-          loadSettings().then((s) => {
-            if (s.calcHistory) recordCalc(msg.entry);
-          });
+        case "calcUsed": {
+          const settings = cachedSettings();
+          if (settings) {
+            if (settings.calcHistory) void recordCalc(msg.entry);
+          } else {
+            loadSettings().then((s) => {
+              if (s.calcHistory) void recordCalc(msg.entry);
+            });
+          }
           return;
+        }
         case "saveDraft":
           saveDraft(msg.draft).catch(() => {});
           return;
@@ -159,7 +165,7 @@ export default defineBackground(() => {
   );
 });
 
-async function canInject(tab: Browser.tabs.Tab): Promise<boolean> {
+const canInject = async (tab: Browser.tabs.Tab): Promise<boolean> => {
   if (tab.id == null) return false;
   try {
     await browser.scripting.executeScript({
@@ -170,10 +176,24 @@ async function canInject(tab: Browser.tabs.Tab): Promise<boolean> {
   } catch {
     return false;
   }
-}
+};
+
+const injectOverlay = async (tab: Browser.tabs.Tab): Promise<boolean> => {
+  if (tab.id == null) return false;
+  try {
+    await browser.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: [OVERLAY],
+    });
+    return true;
+  } catch {
+    // chrome://, New Tab page, Web Store: fall back to a floating window.
+    return false;
+  }
+};
 
 // Open (never toggle) the panel in a tab.
-async function openOverlay(tab: Browser.tabs.Tab) {
+const openOverlay = async (tab: Browser.tabs.Tab) => {
   if (tab.id == null) return;
   try {
     const [res] = await browser.scripting.executeScript({
@@ -186,18 +206,4 @@ async function openOverlay(tab: Browser.tabs.Tab) {
     });
     if (!res?.result) await injectOverlay(tab);
   } catch {}
-}
-
-async function injectOverlay(tab: Browser.tabs.Tab): Promise<boolean> {
-  if (tab.id == null) return false;
-  try {
-    await browser.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: [OVERLAY],
-    });
-    return true;
-  } catch {
-    // chrome://, New Tab page, Web Store: fall back to a floating window.
-    return false;
-  }
-}
+};

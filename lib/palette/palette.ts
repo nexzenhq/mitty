@@ -16,15 +16,16 @@ import { colorQuery } from "./color";
 import { dateQuery, suggestTimeQueries, timeZoneQuery } from "./time";
 import { describe, weatherPlace, weatherUnit } from "./weather";
 import { actionsFor, type PaletteAction } from "./actions";
-import { calculate, type Calc } from "./calc";
+import { calculate } from "./calc";
 import {
-  convertCurrency,
-  currencyFlag,
-  currencyName,
-  parseCurrency,
-  rateDate,
-  type CurrencyQuery,
-} from "./currency";
+  renderCalcCard,
+  renderWeatherCard,
+  type CalcCardData,
+  type Conversion,
+  type ForecastState,
+} from "./cards";
+import { convertCurrency, parseCurrency } from "./currency";
+import { el, hostname, keysEl, marked } from "./dom";
 import {
   COMMAND_SVG,
   GOOGLE_SVG,
@@ -33,14 +34,14 @@ import {
   VIEW_SVG,
 } from "./icons";
 import { toneSpans } from "../background/operators";
-import { matchRanges } from "../background/ranking";
 import {
   DEFAULTS,
   loadSettings,
   onSettingsChange,
   type Settings,
 } from "../settings";
-import { keyLabels, keyMatches } from "./keys";
+import { keyMatches } from "./keys";
+import { openActionMenu, type ActionMenu } from "./menu";
 import CSS from "./style.css?inline";
 
 declare global {
@@ -79,14 +80,7 @@ const SCOPES: Record<Scope, { label: string; placeholder: string }> = {
     placeholder: "Type a search, Tab inserts an operator...",
   },
 };
-const PRETTY_OP: Record<string, string> = { "*": "×", "/": "÷", "-": "−" };
 const ROOT_PLACEHOLDER = "Search, enter address, !bang, or > for commands";
-
-interface Conversion {
-  currency: CurrencyQuery;
-  answer: string;
-  result?: Awaited<ReturnType<typeof convertCurrency>>;
-}
 
 // Actions that open the row; these teach the ranking (see usage.ts).
 const OPENS = new Set<string>([
@@ -115,7 +109,7 @@ function send(msg: Message): Promise<unknown> {
 }
 
 /** Toggles the palette, creating it on the first call in this page. */
-export function startPalette() {
+export const startPalette = () => {
   if (window.__mittyPanel) {
     window.__mittyPanel.toggle();
     return;
@@ -159,63 +153,16 @@ export function startPalette() {
   let again = false; // input changed while busy
   let lastQuery = "";
   // The calculator card's contents (items[0]).
-  let calc: (Calc & { swatch?: string }) | Conversion | null = null;
+  let calc: CalcCardData | null = null;
   // The forecast card's contents (items[0]) and its open tab.
-  let forecast: { data: Weather; tab: "today" | "week" } | null = null;
+  let forecast: ForecastState | null = null;
   let pendingTarget: { to: string; timer: number } | undefined;
   // An answer on its way into Calculator History; see scheduleSave().
   let pendingSave: { entry: Omit<CalcEntry, "at">; timer: number } | undefined;
   // Set inside a "Search Bookmarks" / "History Search" view.
   let scope: Scope | null = null;
   let prevFocus: Element | null = null;
-  let menu: {
-    el: HTMLDivElement;
-    input: HTMLInputElement;
-    list: HTMLUListElement;
-    actions: PaletteAction[];
-    shown: PaletteAction[];
-    sel: number;
-    item: Item | undefined;
-  } | null = null;
-
-  function hostname(url: string | undefined): string {
-    try {
-      return new URL(url ?? "").hostname.replace(/^www\./, "");
-    } catch {
-      return "";
-    }
-  }
-
-  function el<K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    cls?: string | null,
-    text?: string | null,
-  ): HTMLElementTagNameMap[K] {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  }
-
-  function keysEl(spec: string) {
-    const wrap = el("span", "keys");
-    if (spec) keyLabels(spec).forEach((k) => wrap.append(el("kbd", null, k)));
-    return wrap;
-  }
-
-  // The title with the letters the query matched in bold.
-  function marked(text: string, words: string[]): (string | Node)[] {
-    if (!words.length) return [text];
-    const out: (string | Node)[] = [];
-    let at = 0;
-    for (const [a, b] of matchRanges(words, text)) {
-      if (a > at) out.push(text.slice(at, a));
-      out.push(el("mark", null, text.slice(a, b)));
-      at = b;
-    }
-    if (at < text.length) out.push(text.slice(at));
-    return out;
-  }
+  let menu: ActionMenu | null = null;
 
   function render() {
     list.replaceChildren();
@@ -226,18 +173,22 @@ export function startPalette() {
       .filter(Boolean);
     items.forEach((item, i) => {
       const li = el("li", i === sel ? "on" : "");
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === sel));
       li.dataset.kind = item.kind;
       if (item.tone) li.dataset.tone = item.tone;
       if (item.group) li.dataset.group = item.group;
-      if (item.kind === "calc" && calc) calcCard(li, calc);
-      else if (item.kind === "weather" && forecast) weatherCard(li, forecast);
+      if (item.kind === "calc" && calc) renderCalcCard(li, calc);
+      else if (item.kind === "weather" && forecast)
+        renderWeatherCard(li, forecast, setForecastTab);
       else row(li, item);
-      li.addEventListener("click", () => {
+      const handleRowClick = () => {
         if (menu) return closeMenu();
         sel = items.indexOf(item); // rows can be removed in place
 
         runAction(item, actionsFor(item)[0]);
-      });
+      };
+      li.addEventListener("click", handleRowClick);
       list.append(li);
     });
     renderFoot();
@@ -297,161 +248,13 @@ export function startPalette() {
     }
   }
 
-  function currencyCaption(code: string) {
-    const caption = el("span", "cap", currencyName(code));
-    const flag = currencyFlag(code);
-    if (flag) {
-      const img = el("img", "flag");
-      img.alt = "";
-      img.onerror = () => img.remove();
-      img.src = browser.runtime.getURL("/") + `flags/${flag}.svg`;
-      caption.prepend(img);
-    }
-    return caption;
-  }
-
-  function appendCalcText(parent: HTMLElement, text: string) {
-    if (/^\d{1,2}:\d{2}/.test(text)) {
-      let start = 0;
-      for (const match of text.matchAll(/\s+(?:am|pm|hr|min|s)\b/g)) {
-        parent.append(
-          text.slice(start, match.index),
-          el("span", "day-period", match[0]),
-        );
-        start = match.index + match[0].length;
-      }
-      parent.append(text.slice(start));
-      return;
-    }
-    let start = 0;
-    for (const match of text.matchAll(/(\s*)°(?=[CF]\b)/g)) {
-      parent.append(
-        text.slice(start, match.index),
-        el("span", match[1] ? "deg" : "deg flush", "°"),
-      );
-      start = match.index + match[0].length;
-    }
-    parent.append(text.slice(start));
-  }
-
-  // Raycast-style answer card: expression -> answer, each with a caption.
-  function calcCard(
-    li: HTMLLIElement,
-    c: (Calc & { swatch?: string }) | Conversion,
-  ) {
-    const expr = el("div", "expr");
-    const arrow = el("span", "to", "→");
-    const answer = el("div", "answer");
-    appendCalcText(answer, c.answer);
-    let left: HTMLSpanElement;
-    let right: HTMLSpanElement;
-    if ("currency" in c) {
-      const { from, to, text, join, target, math } = c.currency;
-      expr.append(text);
-      if (join && target) expr.append(el("span", "op", join), target);
-      left = math ? el("span", "cap", "Expression") : currencyCaption(from);
-      const dest = c.result?.to ?? to ?? (math ? from : undefined);
-      right = dest ? currencyCaption(dest) : el("span", "cap", "Currency");
-      if (c.result?.date) {
-        const date = el("span", "rate-date", rateDate(c.result.date));
-        date.title = `Coinbase · Fetched ${c.result.date} UTC`;
-        arrow.append(date);
-      }
-      if (!c.answer) {
-        answer.classList.add("status");
-        answer.textContent =
-          c.result === undefined ? "Loading rates…" : "Rate unavailable";
-      }
-    } else {
-      left = el("span", "cap", c.label);
-      if (c.timeDifference)
-        arrow.append(el("span", "time-difference", c.timeDifference));
-      right = el("span", "cap", c.words || c.answer);
-      for (const t of c.parts) {
-        if ("text" in t) appendCalcText(expr, t.text);
-        else {
-          const paren = t.op === "(" || t.op === ")";
-          expr.append(
-            el("span", paren ? "op paren" : "op", PRETTY_OP[t.op] ?? t.op),
-          );
-        }
-      }
-    }
-    if ("swatch" in c && c.swatch) {
-      for (const value of [expr, answer]) {
-        const swatch = el("span", "swatch");
-        swatch.style.background = c.swatch;
-        value.prepend(swatch);
-      }
-    }
-    const side = (value: Node, caption: Node) => {
-      const s = el("div", "side");
-      s.append(value, caption);
-      return s;
-    };
-    const card = el("div", "currency" in c ? "card conversion" : "card");
-    card.append(side(expr, left), arrow, side(answer, right));
-    li.append(el("div", "label", "Calculator"), card);
-  }
-
-  // Raycast-style forecast: now on the left, then the next hours or days.
-  function weatherCard(
-    li: HTMLLIElement,
-    f: { data: Weather; tab: "today" | "week" },
-  ) {
-    const { data } = f;
-    const head = el("div", "label");
-    head.append(el("span", null, "Weather Forecast"));
-    for (const [tab, name] of [
-      ["today", "Today"],
-      ["week", "This Week"],
-    ] as const) {
-      const button = el("button", f.tab === tab ? "tab on" : "tab", name);
-      button.addEventListener("click", (e) => {
-        e.stopPropagation();
-        setForecastTab(tab);
-      });
-      head.append(button);
-    }
-    const [icon, cond] = describe(data.now.code, data.now.day);
-    const now = el("div", "now");
-    const temp = el("div", "temp", `${data.now.temp}°`);
-    temp.append(el("span", "icon", icon));
-    now.append(
-      temp,
-      el("div", "place", data.place),
-      el("div", "cond", cond),
-      el("div", "hl", `H: ${data.high}° L: ${data.low}°`),
-    );
-    const cols = el("div", "cols");
-    const col = (label: string, code: number, day: boolean, temp: string) => {
-      const c = el("div", "col");
-      c.append(
-        el("div", "when", label),
-        el("div", "icon", describe(code, day)[0]),
-        el("div", "deg", temp),
-      );
-      cols.append(c);
-    };
-    if (f.tab === "today") {
-      col("Now", data.now.code, data.now.day, `${data.now.temp}°`);
-      for (const h of data.hours) col(h.label, h.code, h.day, `${h.temp}°`);
-    } else {
-      for (const d of data.days)
-        col(d.label, d.code, true, `${d.high}° ${d.low}°`);
-    }
-    const card = el("div", "card");
-    card.append(now, cols);
-    li.append(head, card);
-  }
-
   function setForecastTab(tab: "today" | "week") {
     if (!forecast) return;
     forecast.tab = tab;
     const li = list.querySelector<HTMLLIElement>('li[data-kind="weather"]');
     if (!li) return;
     li.replaceChildren();
-    weatherCard(li, forecast);
+    renderWeatherCard(li, forecast, setForecastTab);
   }
 
   // Shown once the forecast arrives, so a query that only looks like
@@ -481,23 +284,32 @@ export function startPalette() {
     const primary = actionsFor(item)[0];
     if (primary) {
       const p = el("span", "hint");
+      p.setAttribute("role", "button");
+      p.setAttribute("aria-label", primary.title);
       p.append(el("span", "primary", primary.title), keysEl("enter"));
-      p.addEventListener("click", () => runAction(item, primary));
+      const handlePrimaryClick = () => runAction(item, primary);
+      p.addEventListener("click", handlePrimaryClick);
       foot.append(p);
     }
     // Always shown; dimmed until there's text to search.
     {
       const g = el("span", input.value.trim() ? "hint" : "hint off");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", "Search Google");
       const label = el("span", "with-ico", "Search");
       label.insertAdjacentHTML("beforeend", GOOGLE_SVG);
       g.title = "Search Google";
       g.append(label, keysEl("meta+enter"));
-      g.addEventListener("click", () => searchTyped());
+      const handleSearchClick = () => searchTyped();
+      g.addEventListener("click", handleSearchClick);
       foot.append(g);
     }
     const a = el("span", "hint");
+    a.setAttribute("role", "button");
+    a.setAttribute("aria-label", "Actions");
     a.append(el("span", null, "Actions"), keysEl("meta+k"));
-    a.addEventListener("click", toggleMenu);
+    const handleActionsClick = () => toggleMenu();
+    a.addEventListener("click", handleActionsClick);
     foot.append(a);
   }
 
@@ -526,7 +338,11 @@ export function startPalette() {
   }
 
   function paintSel() {
-    [...list.children].forEach((li, i) => li.classList.toggle("on", i === sel));
+    [...list.children].forEach((li, i) => {
+      const selected = i === sel;
+      li.classList.toggle("on", selected);
+      li.setAttribute("aria-selected", String(selected));
+    });
     list.children[sel]?.scrollIntoView({ block: "nearest" });
     renderFoot();
   }
@@ -651,7 +467,7 @@ export function startPalette() {
       items[0]!.title = conversion.answer;
       const li = list.querySelector<HTMLLIElement>('li[data-kind="calc"]')!;
       li.replaceChildren();
-      calcCard(li, conversion);
+      renderCalcCard(li, conversion);
       renderFoot();
       if (conversion.answer) {
         scheduleSave({
@@ -775,85 +591,17 @@ export function startPalette() {
 
   function openMenu() {
     const item = items[sel];
-    const actions = actionsFor(item);
-    if (!actions.length) return;
-
-    const box = el("div", "menu");
-    const title = el("div", "title", item?.title || item?.url || "");
-    const ul = el("ul");
-    const search = el("div", "search");
-    const mInput = el("input");
-    mInput.placeholder = "Search for actions...";
-    mInput.spellcheck = false;
-    search.append(mInput);
-    box.append(title, ul, search);
-    box.addEventListener("mousedown", (e) => e.stopPropagation());
-    // Mount beside the panel, not inside it: a blurred element nested in
-    // another blurred element only blurs its parent, not the page.
-    panel.parentNode?.append(box);
-    const r = panel.getBoundingClientRect();
-    box.style.left = `${r.right - 300 - 10}px`;
-    box.style.bottom = `${window.innerHeight - r.bottom + 58}px`;
-    // Keep the menu inside the panel, even when there are few results.
-    box.style.maxHeight = `${Math.max(panel.clientHeight - 58, 180)}px`;
-
-    const m = (menu = {
-      el: box,
-      input: mInput,
-      list: ul,
-      actions,
-      shown: actions,
-      sel: 0,
+    menu = openActionMenu({
+      panel,
       item,
+      actions: actionsFor(item),
+      onRun: runAction,
     });
-    mInput.addEventListener("input", () => {
-      const q = mInput.value.toLowerCase().trim();
-      m.shown = m.actions.filter((a) => a.title.toLowerCase().includes(q));
-      m.sel = 0;
-      renderMenu();
-    });
-    renderMenu();
-    mInput.focus();
-  }
-
-  function renderMenu() {
-    const m = menu;
-    if (!m) return;
-    m.list.replaceChildren();
-    if (!m.shown.length) {
-      m.list.append(el("div", "empty", "No matching actions"));
-      return;
-    }
-    m.shown.forEach((a, i) => {
-      const li = el("li", i === m.sel ? "on" : "");
-      li.append(
-        el("span", "glyph", a.glyph),
-        el("span", "txt", a.title),
-        keysEl(a.keys),
-      );
-      li.addEventListener("mousemove", () => {
-        if (m.sel !== i) {
-          m.sel = i;
-          paintMenu();
-        }
-      });
-      li.addEventListener("click", () => runAction(m.item, a));
-      m.list.append(li);
-    });
-  }
-
-  function paintMenu() {
-    const m = menu;
-    if (!m) return;
-    [...m.list.children].forEach((li, i) =>
-      li.classList.toggle("on", i === m.sel),
-    );
-    m.list.children[m.sel]?.scrollIntoView({ block: "nearest" });
   }
 
   function closeMenu() {
     if (!menu) return;
-    menu.el.remove();
+    menu.close();
     menu = null;
     input?.focus();
   }
@@ -987,7 +735,7 @@ export function startPalette() {
     return action ? [item, action] : null;
   }
 
-  function onKey(e: KeyboardEvent) {
+  const handleKeyDown = (e: KeyboardEvent) => {
     if (!host || e.target !== host) return;
     e.stopImmediatePropagation();
 
@@ -1053,15 +801,13 @@ export function startPalette() {
         closeMenu();
       } else if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
         e.preventDefault();
-        menu.sel = Math.min(menu.sel + 1, menu.shown.length - 1);
-        paintMenu();
+        menu.move(1);
       } else if (e.key === "ArrowUp" || (e.ctrlKey && e.key === "p")) {
         e.preventDefault();
-        menu.sel = Math.max(menu.sel - 1, 0);
-        paintMenu();
+        menu.move(-1);
       } else if (e.key === "Enter" && !e.metaKey && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        runAction(menu.item, menu.shown[menu.sel]);
+        menu.runSelected();
       } else {
         const hit = shortcutFor(e);
         if (hit) {
@@ -1115,11 +861,11 @@ export function startPalette() {
         runAction(...hit);
       }
     }
-  }
+  };
 
   // Let the results list (or action menu) scroll natively; swallow
   // everything else, including scrolls that would chain past its ends.
-  function blockPageScroll(e: Event) {
+  const handleScrollBlock = (e: Event) => {
     const path = e.composedPath();
     const scroller = [menu?.list, list].find((s) => s && path.includes(s));
     if (scroller && e instanceof WheelEvent) {
@@ -1131,7 +877,7 @@ export function startPalette() {
       return; // touch: overscroll-behavior stops the chain
     }
     e.preventDefault();
-  }
+  };
 
   let sheet: CSSStyleSheet | undefined;
   function open() {
@@ -1146,23 +892,36 @@ export function startPalette() {
     root.adoptedStyleSheets = [sheet];
     const scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
     panel = el("div", "panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Command palette");
     const bar = el("div", "bar");
     bar.innerHTML = MITTY_SVG;
     input = el("input");
     input.placeholder = ROOT_PLACEHOLDER;
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-label", "Search");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "true");
     chip = el("button", "scope");
+    chip.type = "button";
     chip.hidden = true;
     chip.title = "Back to all results";
-    chip.addEventListener("click", () => setScope(null));
+    chip.setAttribute("aria-label", "Back to all results");
+    const handleScopeReset = () => setScope(null);
+    chip.addEventListener("click", handleScopeReset);
     input.spellcheck = false;
     input.autocomplete = "off";
     hl = el("div", "hl");
     const field = el("div", "field");
     field.append(hl, input);
-    input.addEventListener("scroll", syncScroll, { passive: true });
-    input.addEventListener("keyup", syncScroll);
+    const handleScrollSync = () => syncScroll();
+    input.addEventListener("scroll", handleScrollSync, { passive: true });
+    input.addEventListener("keyup", handleScrollSync);
     list = el("ul", "results");
-    list.addEventListener("scroll", updateFade, { passive: true });
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Results");
+    const handleListScroll = () => updateFade();
+    list.addEventListener("scroll", handleListScroll, { passive: true });
     foot = el("div", "foot");
     bar.append(chip, field);
     panel.append(bar, list, foot);
@@ -1170,32 +929,32 @@ export function startPalette() {
     root.append(scrim);
 
     // Scroll lock: the page behind never scrolls while the panel is open.
-    scrim.addEventListener("wheel", blockPageScroll, { passive: false });
-    scrim.addEventListener("touchmove", blockPageScroll, { passive: false });
-    scrim.addEventListener("mousedown", (e) => {
+    scrim.addEventListener("wheel", handleScrollBlock, { passive: false });
+    scrim.addEventListener("touchmove", handleScrollBlock, { passive: false });
+    const handleScrimMouseDown = (e: MouseEvent) => {
       if (e.target === scrim) close();
       else if (menu && !menu.el.contains(e.target as Node)) closeMenu();
-    });
+    };
+    scrim.addEventListener("mousedown", handleScrimMouseDown);
     // No debounce: a query takes ~10ms, and refresh() never runs two at
     // once, so keystrokes during one collapse into a single follow-up.
-    input.addEventListener("input", refresh);
+    const handleInput = () => void refresh();
+    input.addEventListener("input", handleInput);
     // Editors can cancel shortcuts and clipboard events during document
     // capture. Stop them one level earlier, leaving Chrome's defaults intact.
     editingEvents = new AbortController();
     const capture = { capture: true, signal: editingEvents.signal };
-    window.addEventListener("keydown", onKey, capture);
+    window.addEventListener("keydown", handleKeyDown, capture);
+    const handleEditingEvent = (event: Event) => {
+      if (event.target === host) event.stopImmediatePropagation();
+    };
     for (const type of ["copy", "cut", "paste", "beforeinput"]) {
-      window.addEventListener(
-        type,
-        (event) => {
-          if (event.target === host) event.stopImmediatePropagation();
-        },
-        capture,
-      );
+      window.addEventListener(type, handleEditingEvent, capture);
     }
-    root.addEventListener("input", (e) => e.stopPropagation());
-    root.addEventListener("keyup", (e) => e.stopPropagation());
-    root.addEventListener("keypress", (e) => e.stopPropagation());
+    const handleStopPropagation = (e: Event) => e.stopPropagation();
+    root.addEventListener("input", handleStopPropagation);
+    root.addEventListener("keyup", handleStopPropagation);
+    root.addEventListener("keypress", handleStopPropagation);
 
     // Mount on <html>, not <body>: a page that sets filter, opacity or mask
     // on body would otherwise stop the panel blurring the page.
@@ -1258,15 +1017,17 @@ export function startPalette() {
   }
 
   // Leaving the page (closed tab, closed fallback window) still saves the draft.
-  window.addEventListener("pagehide", () => close({ silent: true }));
+  const handlePageHide = () => close({ silent: true });
+  window.addEventListener("pagehide", handlePageHide);
 
   // Switching away from the tab dismisses the panel, like losing focus.
   if (!IS_WINDOW) {
-    document.addEventListener("visibilitychange", () => {
+    const handleVisibilityChange = () => {
       if (document.hidden) close();
-    });
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
   }
 
   window.__mittyPanel = { open, toggle: () => (host ? close() : open()) };
   open();
-}
+};

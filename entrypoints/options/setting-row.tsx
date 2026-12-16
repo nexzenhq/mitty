@@ -13,13 +13,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-function SelectOptionLabel({
+const SelectOptionLabel = ({
   value,
   label,
 }: {
   value: Settings["weatherUnit" | "timeFormat"];
   label: string;
-}) {
+}) => {
   if (value === "12" || value === "24") return <>{label}</>;
   return (
     <span className="inline-flex items-center gap-2">
@@ -40,9 +40,9 @@ function SelectOptionLabel({
       {label}
     </span>
   );
-}
+};
 
-export function SettingRow({
+export const SettingRow = ({
   field,
   settings,
   disabled = false,
@@ -50,7 +50,7 @@ export function SettingRow({
   field: Field;
   settings: Settings;
   disabled?: boolean;
-}) {
+}) => {
   if (field.type === "toggle")
     return <ToggleRow field={field} settings={settings} disabled={disabled} />;
   const input =
@@ -76,9 +76,9 @@ export function SettingRow({
       {input}
     </Row>
   );
-}
+};
 
-function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
+const SelectSetting = <K extends Extract<Field, { type: "select" }>["key"]>({
   field,
   value,
   disabled,
@@ -86,7 +86,11 @@ function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
   field: { key: K; label: string; options: [Settings[K], string][] };
   value: Settings[K];
   disabled: boolean;
-}) {
+}) => {
+  const handleValueChange = (next: Settings[K] | null) => {
+    if (next !== null) void saveSetting(field.key, next);
+  };
+
   return (
     <Select<Settings[K]>
       disabled={disabled}
@@ -97,9 +101,7 @@ function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
         ]),
       )}
       value={value}
-      onValueChange={(value) => {
-        if (value !== null) saveSetting(field.key, value);
-      }}
+      onValueChange={handleValueChange}
     >
       <SelectTrigger aria-label={field.label}>
         <SelectValue />
@@ -113,9 +115,9 @@ function SelectSetting<K extends Extract<Field, { type: "select" }>["key"]>({
       </SelectContent>
     </Select>
   );
-}
+};
 
-function NumberSetting({
+const NumberSetting = ({
   field,
   value,
   disabled,
@@ -123,9 +125,20 @@ function NumberSetting({
   field: Extract<Field, { type: "number" }>;
   value: number;
   disabled: boolean;
-}) {
+}) => {
   // Keep partial edits local until blur or a completed step.
   const [draft, setDraft] = useState<number | null>();
+
+  const handleValueCommitted = (next: number | null) => {
+    const rounded = Math.round(next ?? DEFAULTS[field.key]);
+    const saved =
+      rounded >= field.min && rounded <= field.max
+        ? rounded
+        : DEFAULTS[field.key];
+    setDraft(undefined);
+    if (saved !== value) void saveSetting(field.key, saved);
+  };
+
   return (
     <NumberField
       label={field.label}
@@ -138,15 +151,7 @@ function NumberSetting({
       allowOutOfRange
       value={draft === undefined ? value : draft}
       onValueChange={setDraft}
-      onValueCommitted={(next) => {
-        const rounded = Math.round(next ?? DEFAULTS[field.key]);
-        const saved =
-          rounded >= field.min && rounded <= field.max
-            ? rounded
-            : DEFAULTS[field.key];
-        setDraft(undefined);
-        if (saved !== value) saveSetting(field.key, saved);
-      }}
+      onValueCommitted={handleValueCommitted}
     />
   );
-}
+};

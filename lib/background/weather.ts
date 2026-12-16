@@ -17,16 +17,16 @@ interface Place {
 const places = new Map<string, Place | null>();
 const forecasts = new Map<string, { at: number; data: Weather }>();
 
-async function getJson(url: string): Promise<unknown> {
+const getJson = async (url: string): Promise<unknown> => {
   const response = await fetch(url, {
     credentials: "omit",
     signal: AbortSignal.timeout(6000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
-}
+};
 
-async function geocode(query: string): Promise<Place | null> {
+const geocode = async (query: string): Promise<Place | null> => {
   const key = query.toLowerCase();
   if (places.has(key)) return places.get(key)!;
   const body = (await getJson(GEO + encodeURIComponent(query))) as {
@@ -47,7 +47,7 @@ async function geocode(query: string): Promise<Place | null> {
     : null;
   places.set(key, place);
   return place;
-}
+};
 
 interface Forecast {
   current: {
@@ -71,10 +71,10 @@ interface Forecast {
 }
 
 /** Now, the next seven hours and seven days, in the place's own time. */
-export async function weather(
+export const weather = async (
   query: string,
   unit: "c" | "f",
-): Promise<Weather | null> {
+): Promise<Weather | null> => {
   const place = await geocode(query);
   if (!place) return null;
   const key = `${place.lat},${place.lon},${unit}`;
@@ -125,4 +125,4 @@ export async function weather(
   };
   forecasts.set(key, { at: Date.now(), data });
   return data;
-}
+};

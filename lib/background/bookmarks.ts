@@ -18,11 +18,11 @@ export interface BookmarkEntry {
 
 let load: Promise<BookmarkEntry[]> | null = null;
 
-function flatten(
+const flatten = (
   nodes: Browser.bookmarks.BookmarkTreeNode[],
   path: string[],
   out: BookmarkEntry[],
-) {
+) => {
   for (const n of nodes) {
     if (n.url) {
       out.push({
@@ -40,9 +40,9 @@ function flatten(
       flatten(n.children, isTop ? path : [...path, n.title], out);
     }
   }
-}
+};
 
-function bookmarkIndex(): Promise<BookmarkEntry[]> {
+const bookmarkIndex = (): Promise<BookmarkEntry[]> => {
   load ??= browser.bookmarks.getTree().then((tree) => {
     const out: BookmarkEntry[] = [];
     flatten(tree, [], out);
@@ -50,13 +50,13 @@ function bookmarkIndex(): Promise<BookmarkEntry[]> {
   });
   load.catch(() => (load = null));
   return load;
-}
+};
 
 /** Best matches for the words, or the most recent ones for no words. */
-export async function searchBookmarks(
+export const searchBookmarks = async (
   words: string[],
   limit: number,
-): Promise<BookmarkEntry[]> {
+): Promise<BookmarkEntry[]> => {
   const all = await bookmarkIndex();
   if (!words.length) {
     return [...all].sort((a, b) => b.last - a.last).slice(0, limit);
@@ -74,14 +74,14 @@ export async function searchBookmarks(
     .sort((a, b) => b.text - a.text || b.e.last - a.e.last)
     .slice(0, limit)
     .map((h) => h.e);
-}
+};
 
 /** Call synchronously from the background's main(). */
-export function registerBookmarks() {
+export const registerBookmarks = () => {
   const reset = () => (load = null);
   browser.bookmarks.onCreated.addListener(reset);
   browser.bookmarks.onRemoved.addListener(reset);
   browser.bookmarks.onChanged.addListener(reset);
   browser.bookmarks.onMoved.addListener(reset);
   browser.bookmarks.onImportEnded.addListener(reset);
-}
+};

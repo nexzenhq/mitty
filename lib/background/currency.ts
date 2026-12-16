@@ -13,12 +13,12 @@ const CACHE_TTL = 10 * 60_000;
 const RECENT = 2 * 60 * 1000;
 
 // A recent choice beats frequency. Otherwise break ties by last use.
-export function defaultTarget(
+export const defaultTarget = (
   from: string,
   targets: Targets,
   rates: Rates,
   now: number,
-) {
+) => {
   const choices = Object.entries(targets).filter(
     ([code]) => code !== from && !CRYPTO[code] && rates[code],
   );
@@ -27,26 +27,25 @@ export function defaultTarget(
     return b.count - a.count || b.last - a.last;
   });
   return choices[0]?.[0] ?? (from === "USD" ? "BDT" : "USD");
-}
+};
 
 let targets: Promise<Targets> | undefined;
 
-function loadTargets() {
-  return (targets ??= browser.storage.local
+const loadTargets = () =>
+  (targets ??= browser.storage.local
     .get("currencyTargets")
     .then(({ currencyTargets }) => (currencyTargets ?? {}) as Targets)
     .catch((): Targets => ({})));
-}
 
-export async function recordCurrency(to: string) {
+export const recordCurrency = async (to: string) => {
   const usage = await loadTargets();
   usage[to] = { count: (usage[to]?.count ?? 0) + 1, last: Date.now() };
   await browser.storage.local.set({ currencyTargets: usage });
-}
+};
 
 // Fetch one USD table for all pairs. Neither the amount nor the pair leaves
 // the extension in a rate request.
-async function fetchRates(): Promise<Snapshot> {
+const fetchRates = async (): Promise<Snapshot> => {
   const response = await fetch(
     "https://api.coinbase.com/v2/exchange-rates?currency=USD",
     { credentials: "omit", signal: AbortSignal.timeout(5000) },
@@ -68,13 +67,13 @@ async function fetchRates(): Promise<Snapshot> {
     throw new Error("Incomplete rates");
   rates.USD = 1;
   return { rates, fetched: Date.now() };
-}
+};
 
 let snapshot: Snapshot | undefined;
 let pending: Promise<Snapshot | undefined> | undefined;
 let retryAfter = 0;
 
-async function loadRates() {
+const loadRates = async () => {
   if (Date.now() < retryAfter) return snapshot;
   if (!snapshot) {
     const stored = await browser.storage.local
@@ -93,12 +92,12 @@ async function loadRates() {
     retryAfter = Date.now() + 30_000;
   }
   return snapshot;
-}
+};
 
-export async function currencyRate(
+export const currencyRate = async (
   from: string,
   target?: string,
-): Promise<CurrencyRate | null> {
+): Promise<CurrencyRate | null> => {
   // Successive keystrokes and palettes in other tabs share the same request.
   pending ??= loadRates().finally(() => {
     pending = undefined;
@@ -113,4 +112,4 @@ export async function currencyRate(
     rate: rates[to] / rates[from],
     date: new Date(fetched).toISOString().slice(0, 10),
   };
-}
+};

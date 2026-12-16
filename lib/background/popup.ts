@@ -14,7 +14,7 @@ export const isPopupOpen = () => popupWinId !== null;
 /** Window the fallback popup was opened from. */
 export const originWindowId = () => originWinId;
 
-export async function openPopup(windowId?: number) {
+export const openPopup = async (windowId?: number) => {
   originWinId = windowId ?? (await browser.windows.getLastFocused()).id ?? null;
   if (originWinId === null) return;
   const win = await browser.windows.get(originWinId);
@@ -30,19 +30,19 @@ export async function openPopup(windowId?: number) {
     focused: true,
   });
   popupWinId = popup?.id ?? null;
-}
+};
 
-export async function closePopup() {
+export const closePopup = async () => {
   if (popupWinId === null) return;
   const id = popupWinId;
   popupWinId = null;
   try {
     await browser.windows.remove(id);
   } catch {}
-}
+};
 
 /** Call synchronously from the background's main(). */
-export function registerPopup() {
+export const registerPopup = () => {
   browser.windows.onRemoved.addListener((id) => {
     if (id === popupWinId) popupWinId = null;
   });
@@ -51,4 +51,4 @@ export function registerPopup() {
     if (id === browser.windows.WINDOW_ID_NONE) return;
     if (popupWinId !== null && id !== popupWinId) closePopup();
   });
-}
+};

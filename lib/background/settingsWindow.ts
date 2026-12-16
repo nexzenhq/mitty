@@ -2,13 +2,7 @@ import { browser } from "wxt/browser";
 
 let opening: Promise<void> | undefined;
 
-export function openSettings() {
-  return (opening ??= focusOrCreate().finally(() => {
-    opening = undefined;
-  }));
-}
-
-async function focusOrCreate() {
+const focusOrCreate = async () => {
   const url = browser.runtime.getURL("/options.html");
   // Look up the window again after service worker restarts.
   const [existing] = await browser.tabs.query({ url, windowType: "popup" });
@@ -28,4 +22,9 @@ async function focusOrCreate() {
     left: (win.left ?? 0) + Math.round(((win.width ?? width) - width) / 2),
     top: (win.top ?? 0) + Math.round(((win.height ?? height) - height) / 2),
   });
-}
+};
+
+export const openSettings = () =>
+  (opening ??= focusOrCreate().finally(() => {
+    opening = undefined;
+  }));

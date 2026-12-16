@@ -12,29 +12,33 @@ browser.runtime.getPlatformInfo().then(({ os }) => {
   document.body.dataset.os = os;
 });
 
-function General() {
+const General = () => {
   const [shortcut, setShortcut] = useState("");
   // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- sync Chrome shortcut from browser.commands on window focus
   useEffect(() => {
-    async function refresh() {
+    const handleWindowFocus = async () => {
       const commands = await browser.commands.getAll();
       setShortcut(
         commands.find((c) => c.name === "toggle-panel")?.shortcut ?? "",
       );
-    }
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    };
+    void handleWindowFocus();
+    window.addEventListener("focus", handleWindowFocus);
+    return () => window.removeEventListener("focus", handleWindowFocus);
   }, []);
+
+  const handleChangeShortcut = () =>
+    browser.tabs.create({ url: "chrome://extensions/shortcuts" });
+
+  const handleResetSettings = () => {
+    if (confirm("Restore all Mitty settings to their defaults?"))
+      browser.storage.sync.remove(Object.keys(DEFAULTS));
+  };
+
   return (
     <>
       <Row label="Open Mitty" desc={shortcut || "No shortcut set"}>
-        <Button
-          className="shrink-0"
-          onClick={() =>
-            browser.tabs.create({ url: "chrome://extensions/shortcuts" })
-          }
-        >
+        <Button className="shrink-0" onClick={handleChangeShortcut}>
           Change shortcut
         </Button>
       </Row>
@@ -42,31 +46,28 @@ function General() {
         label="Reset settings"
         desc="Restore defaults and enable all add-ons."
       >
-        <Button
-          className="bg-transparent"
-          onClick={() => {
-            if (confirm("Restore all Mitty settings to their defaults?"))
-              browser.storage.sync.remove(Object.keys(DEFAULTS));
-          }}
-        >
+        <Button className="bg-transparent" onClick={handleResetSettings}>
           Reset
         </Button>
       </Row>
     </>
   );
-}
+};
 
 mountSettings(({ settings }) => {
   const [hash, setHash] = useState(location.hash);
   // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- subscribe to window hashchange for settings page routing
   useEffect(() => {
-    const navigate = () => setHash(location.hash);
-    window.addEventListener("hashchange", navigate);
-    return () => window.removeEventListener("hashchange", navigate);
+    const handleHashChange = () => setHash(location.hash);
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
   const page = PAGES.find((p) => "#" + p.id === hash) ?? PAGES[0]!;
   const addon = page.addon;
   const off = addon && !settings[addon];
+  const handleAddonToggle = (enabled: boolean) => {
+    if (addon) void saveSetting(addon, enabled);
+  };
   return (
     <div className="settings-surface grid h-[calc(100dvh-10px)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-[14px] p-2 min-[720px]:grid-cols-[218px_minmax(0,1fr)] min-[720px]:grid-rows-1 min-[720px]:gap-6">
       <aside className="min-h-0 overflow-auto sidebar p-4">
@@ -113,7 +114,7 @@ mountSettings(({ settings }) => {
               <Switch
                 aria-label={page.title}
                 checked={settings[addon]}
-                onCheckedChange={(v) => saveSetting(addon, v)}
+                onCheckedChange={handleAddonToggle}
               />
             )}
           </header>

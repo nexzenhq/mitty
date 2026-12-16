@@ -35,12 +35,10 @@ let current: Settings | undefined;
 let watching = false;
 
 /** Synchronously returns cached settings once loaded, avoiding microtask hops. */
-export function cachedSettings(): Settings | undefined {
-  return current;
-}
+export const cachedSettings = (): Settings | undefined => current;
 
 /** Current settings, cached until they change. */
-export function loadSettings(): Promise<Settings> {
+export const loadSettings = (): Promise<Settings> => {
   if (!watching) {
     watching = true;
     browser.storage.onChanged.addListener((_, area) => {
@@ -60,19 +58,17 @@ export function loadSettings(): Promise<Settings> {
       current = { ...DEFAULTS };
       return current;
     }));
-}
+};
 
-export function saveSetting<K extends keyof Settings>(
+export const saveSetting = <K extends keyof Settings>(
   key: K,
   value: Settings[K],
-) {
-  return browser.storage.sync.set({ [key]: value });
-}
+) => browser.storage.sync.set({ [key]: value });
 
 /** Calls `fn` with fresh settings whenever any of them changes. */
-export function onSettingsChange(
+export const onSettingsChange = (
   fn: (settings: Settings, changed: string[]) => void,
-) {
+) => {
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" || !Object.keys(changes).some((k) => k in DEFAULTS))
       return;
@@ -80,4 +76,4 @@ export function onSettingsChange(
     current = undefined;
     loadSettings().then((settings) => fn(settings, Object.keys(changes)));
   });
-}
+};

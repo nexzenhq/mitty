@@ -10,13 +10,13 @@ type Aliases = Settings["timeAliases"];
 const inputStyle =
   "mt-1 h-9 w-full rounded-full bg-cream/5 px-4 py-2 text-sm text-cream backdrop-blur-xl transition placeholder:text-cream/40 hover:bg-cream/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary";
 
-export function TimeAliases({
+export const TimeAliases = ({
   aliases,
   enabled,
 }: {
   aliases: Aliases;
   enabled: boolean;
-}) {
+}) => {
   const places = useMemo(() => timePlaces(), []);
   const placeId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -26,19 +26,19 @@ export function TimeAliases({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  function edit(key?: string) {
+  const editAlias = (key?: string) => {
     setEditing(key);
     setCode(key ?? "");
     setTarget(key ? aliases[key]! : "");
     setError("");
     input.current?.focus();
-  }
+  };
 
-  async function save(next: Aliases, resetDraft = true) {
+  const saveAliases = async (next: Aliases, resetDraft = true) => {
     setSaving(true);
     try {
       await saveSetting("timeAliases", next);
-      if (resetDraft) edit();
+      if (resetDraft) editAlias();
     } catch {
       setError(
         "Couldn’t save abbreviations. Check your browser’s sync storage and try again.",
@@ -46,7 +46,48 @@ export function TimeAliases({
     } finally {
       setSaving(false);
     }
-  }
+  };
+
+  const handleSubmit = (event: SubmitEvent) => {
+    event.preventDefault();
+    const key = code.trim().toLowerCase();
+    const place = target.trim().replace(/\s+/g, " ");
+    const message = timeAliasError(key, place, aliases, editing);
+    if (message) return setError(message);
+    const next = { ...aliases };
+    if (editing) delete next[editing];
+    next[key] = place;
+    void saveAliases(next);
+  };
+
+  const handleCodeInput = (event: { currentTarget: HTMLInputElement }) => {
+    setCode(event.currentTarget.value);
+    setError("");
+  };
+
+  const handlePlaceInputChange = (
+    value: string,
+    details: { reason: string; cancel: () => void },
+  ) => {
+    // Keep free-form zones such as EST when the suggestion list closes.
+    if (details.reason !== "input-change") {
+      details.cancel();
+      return;
+    }
+    setTarget(value);
+    setError("");
+  };
+
+  const handlePlaceValueChange = (value: string | null) => {
+    if (value !== null) setTarget(value);
+    setError("");
+  };
+
+  const handleRemoveAlias = (key: string) => {
+    const next = { ...aliases };
+    delete next[key];
+    void saveAliases(next, key === editing);
+  };
 
   return (
     <Card className="mt-4 py-5">
@@ -61,17 +102,7 @@ export function TimeAliases({
       </p>
       <form
         className="mt-4 flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const key = code.trim().toLowerCase();
-          const place = target.trim().replace(/\s+/g, " ");
-          const message = timeAliasError(key, place, aliases, editing);
-          if (message) return setError(message);
-          const next = { ...aliases };
-          if (editing) delete next[editing];
-          next[key] = place;
-          void save(next);
-        }}
+        onSubmit={handleSubmit}
       >
         <label className="min-w-0 flex-[1_1_7rem]">
           Abbreviation
@@ -83,10 +114,7 @@ export function TimeAliases({
             placeholder="home"
             autoComplete="off"
             spellcheck={false}
-            onInput={(e) => {
-              setCode(e.currentTarget.value);
-              setError("");
-            }}
+            onInput={handleCodeInput}
           />
         </label>
         <div className="min-w-0 flex-[2_1_12rem]">
@@ -96,19 +124,8 @@ export function TimeAliases({
             inputValue={target}
             value={places.includes(target) ? target : null}
             autoComplete="off"
-            onInputValueChange={(value, details) => {
-              // Keep free-form zones such as EST when the suggestion list closes.
-              if (details.reason !== "input-change") {
-                details.cancel();
-                return;
-              }
-              setTarget(value);
-              setError("");
-            }}
-            onValueChange={(value) => {
-              if (value !== null) setTarget(value);
-              setError("");
-            }}
+            onInputValueChange={handlePlaceInputChange}
+            onValueChange={handlePlaceValueChange}
           >
             <Combobox.InputGroup className="mt-1 flex h-9 items-center rounded-full bg-cream/5 pr-3 pl-4 text-sm text-cream backdrop-blur-xl transition focus-within:ring-1 focus-within:ring-primary hover:bg-cream/10">
               <Combobox.Input
@@ -165,7 +182,7 @@ export function TimeAliases({
           {editing ? "Save" : "Add"}
         </Button>
         {editing && (
-          <Button type="button" disabled={saving} onClick={() => edit()}>
+          <Button type="button" disabled={saving} onClick={() => editAlias()}>
             Cancel
           </Button>
         )}
@@ -184,20 +201,18 @@ export function TimeAliases({
             <code className="text-apricot">{key}</code> → {name}
           </span>
           <Button
+            type="button"
             disabled={saving}
             aria-label={`Edit ${key}`}
-            onClick={() => edit(key)}
+            onClick={() => editAlias(key)}
           >
             Edit
           </Button>
           <Button
+            type="button"
             disabled={saving}
             aria-label={`Remove ${key}`}
-            onClick={() => {
-              const next = { ...aliases };
-              delete next[key];
-              void save(next, key === editing);
-            }}
+            onClick={() => handleRemoveAlias(key)}
           >
             Remove
           </Button>
@@ -205,4 +220,4 @@ export function TimeAliases({
       ))}
     </Card>
   );
-}
+};

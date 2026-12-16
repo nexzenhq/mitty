@@ -10,14 +10,14 @@ const MAX = 200;
 
 const norm = (expr: string) => expr.trim().toLowerCase().replace(/\s+/g, " ");
 
-async function load(): Promise<CalcEntry[]> {
+const load = async (): Promise<CalcEntry[]> => {
   const { [KEY]: saved } = await browser.storage.local.get(KEY);
   return Array.isArray(saved) ? (saved as CalcEntry[]) : [];
-}
+};
 
 // Writes run one at a time so a save and a delete can't drop each other.
 let queue = Promise.resolve();
-function update(change: (entries: CalcEntry[]) => CalcEntry[]) {
+const update = (change: (entries: CalcEntry[]) => CalcEntry[]) => {
   queue = queue
     .then(async () => {
       const entries = change(await load());
@@ -25,14 +25,14 @@ function update(change: (entries: CalcEntry[]) => CalcEntry[]) {
     })
     .catch(() => {});
   return queue;
-}
+};
 
 /** Newest first; saving the same expression again moves it to the top. */
-export function recordCalc(entry: CalcEntry) {
+export const recordCalc = (entry: CalcEntry) => {
   const key = norm(entry.expr);
   if (!key || !entry.answer) return queue;
   return update((all) => [entry, ...all.filter((e) => norm(e.expr) !== key)]);
-}
+};
 
 export const removeCalc = (expr: string) =>
   update((all) => all.filter((e) => norm(e.expr) !== norm(expr)));
@@ -40,7 +40,7 @@ export const removeCalc = (expr: string) =>
 export const clearCalc = () => update(() => []);
 
 /** "Today", "Yesterday", or a date like "Dec 10" (with the year if older). */
-function dayLabel(at: number, now: Date) {
+const dayLabel = (at: number, now: Date) => {
   const day = new Date(at);
   const start = (d: Date) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -52,13 +52,13 @@ function dayLabel(at: number, now: Date) {
     day: "numeric",
     year: day.getFullYear() === now.getFullYear() ? undefined : "numeric",
   });
-}
+};
 
 /** Rows for the view: entries whose expression or answer has every word. */
-export async function calcHistoryRows(
+export const calcHistoryRows = async (
   words: string[],
   now = new Date(),
-): Promise<Item[]> {
+): Promise<Item[]> => {
   const hits = (await load()).filter((e) => {
     const hay = `${e.expr} ${e.answer}`.toLowerCase();
     return words.every((w) => hay.includes(w));
@@ -76,4 +76,4 @@ export async function calcHistoryRows(
     last = group;
     return row;
   });
-}
+};
