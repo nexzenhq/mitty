@@ -1,10 +1,10 @@
 # Mitty Search
 
-Mitty Code is a raycast like Raycast-style command palette and search bar for browsers (geared primarily towards chrome), with !bangs, live Google suggestions, calculation, conversion and much more. You can think of Mitty as an open source "raycast like command palette" inside browser.
+Mitty Search is a Raycast-style command palette and search bar for browsers (geared primarily towards Chrome), with !bangs, live Google suggestions, calculation, conversion and much more. You can think of Mitty as an open source "Raycast-like command palette" inside the browser.
 
 ## What makes Mitty special?
 
-it has a ton of powerful but dead simple to use features packaged in a compact performant chrome extention, that doesn't cost much mamorry and works super fast as if it's part of the browser.
+It has a ton of powerful but dead simple to use features packaged in a compact performant Chrome extension, that doesn't cost much memory and works super fast as if it's part of the browser.
 
 ### 1. Open at the core
 
@@ -12,13 +12,13 @@ Mitty is truly open. We share our roadmap, we share how we think about things, a
 
 ### 2. Performance without compromise
 
-Lots of similar command palette extentions have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of Mitty. We regularly audit for performance regressions, often caused by indexing methods, css animations, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
+Lots of similar command palette extensions have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of Mitty. We regularly audit for performance regressions, often caused by indexing methods, css animations, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
 
 ## A note from Ard
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
-Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion. If you do not know the answe or do not understand something, say so, instead of guessing.
+Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion. If you do not know the answer or do not understand something, say so, instead of guessing.
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
@@ -26,33 +26,62 @@ The rest of this document is meant to help you navigate the codebase and make ch
 
 The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
 
-- **Entry points.** command palette, Settings, Popup and keybindings. Fixing one is not fixing the feature.
+- **Entry points.** Command palette, fallback panel, Settings, Popup, and keybindings. Fixing one is not fixing the feature.
 - **Reverse states.** Every way in needs a way out and a way to see it (enable/disable, close/reopen). A one-way door is a bug.
+
+## Verifying
+
+- Before handing back or pushing, run `bun run check`, `bun run lint`, `bun run format:check`, and `bun test tests/`. Also run `bun run build` when changing entrypoints, `wxt.config.ts`, or assets.
+- Add tests to `tests/` only for real user-facing behavior or non-trivial regressions. Skip smoke tests and standalone test files for tiny fixes.
+- For search, ranking, or overlay performance changes, compare against main with `bun run bench` using [bench/HARNESS.md](bench/HARNESS.md).
+- For UI changes, load `.output/chrome-mv3` in Chrome and walk the changed flow across the overlay, fallback panel, popup, and options page before calling it done. Use WXT's throwaway profile for this instead of Playwright or Puppeteer.
 
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
-- Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
-- Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures).
-- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
+- Conventional commit titles, plain language: `fix(palette): new searches no longer spike CPU`.
+- Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including perf charts or captures).
+- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub, never commit PR-only screenshots or assets.
 - When babysitting: call `watch_pull_request` and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
 ## Plans and work artifacts
 
 - Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
 
----
+## Where code lives
 
-#### Use bun as the package manager.
+- `entrypoints/` holds the WXT entrypoints. `background.ts` is the worker, `overlay.ts` injects into tabs, `panel/` is the fallback window, and `options/` and `popup/` are Preact pages.
+- `lib/background/` handles Chrome APIs, search, ranking, bangs, operators, usage, and network fetches.
+- `lib/palette/` is the plain DOM palette UI and inline tools. No Preact or React.
+- `lib/types.ts` and `lib/settings.ts` define worker messages and flat `storage.sync` settings.
+- `components/` holds shared Preact UI for `options/` and `popup/`. Base controls wrap `@base-ui/react` in `components/ui/`.
+- `tests/` holds `bun:test` suites for user-facing features.
+- `bench/` holds Playwright benchmarks and JSON runs. Read [bench/HARNESS.md](bench/HARNESS.md) and [DEVELOPMENT.md](DEVELOPMENT.md) before perf work.
+
+## Taste
+
+- Keep `lib/palette/` framework-free. Preact and `@base-ui/react` belong in `options/` and `popup/`, not in the overlay. `mitty/no-framework-in-palette` enforces this.
+- Reuse one overlay stylesheet, mount on `<html>`, and keep at most one query in flight so fast typing does not queue IPC work.
+- Put Chrome API calls, network fetches, and storage writes in `lib/background/`. The palette sends a typed `Message` over `browser.runtime.sendMessage` and renders what comes back.
+- Run independent worker lookups in parallel with `Promise.all`, warm caches like history on open, and keep result caps and ranking work tight on every keystroke.
+- Register service worker listeners synchronously inside `defineBackground()` so Chrome wakes the worker for them.
+- Keep settings flat in `DEFAULTS` inside `lib/settings.ts` and read them through `cachedSettings()` on hot paths, falling back to `loadSettings()`.
+- Put base control styles in `components/ui/` so call sites do not restyle `Button` or `Switch` from scratch.
+- Inferred types over annotations. `any` is the enemy.
+- Skip comments that restate the code. Write a short comment only for a Chrome quirk, timing constraint, or invariant the code cannot show.
+- Use `useEffect` in Preact pages only to sync with an external source like `window` events or `browser.commands`. Derive state in render, act in handlers, and justify any remaining effect with `// oxlint-disable-next-line mitty/no-unreasoned-state-sync -- <why>`.
+- No continuously repainting animations; they peg the GPU on high-refresh displays.
+- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
+
+### Use bun as the package manager
 
 ### General Coding Guidelines
 
 - Use early returns whenever possible to make the code more readable.
-- don't use useeffect unless it's absolutely needed and there aren't any more performant way of doing it
-- Always use Tailwind classes for styling HTML elements; avoid using CSS or tags unless it has real performance impacts.
-- Use descriptive variable and function/const names. Also, event functions should be named with a “handle” prefix, like “handleClick” for onClick and “handleKeyDown” for onKeyDown.
-- Implement accessibility features on elements. For example, a tag should have a tabindex=“0”, aria-label, on:click, and on:keydown, and similar attributes.
-- Use consts instead of functions, for example, “const toggle = () =>”. Also, define a type if possible.
+- Always use Tailwind classes in `options/` and `popup/`; keep `lib/palette/` on its inline stylesheet.
+- Use descriptive variable and function/const names. Also, event functions should be named with a "handle" prefix, like "handleClick" for `onClick` and "handleKeyDown" for `onKeyDown`.
+- Implement accessibility features on elements. For example, interactive elements should have `tabIndex={0}`, `aria-label`, `onClick`, and `onKeyDown` attributes where needed.
+- Use consts instead of functions, for example, `const toggle = () =>`.
 
 ## how to use reference github repo link
 

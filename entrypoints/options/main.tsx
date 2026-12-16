@@ -14,6 +14,7 @@ browser.runtime.getPlatformInfo().then(({ os }) => {
 
 function General() {
   const [shortcut, setShortcut] = useState("");
+  // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- sync Chrome shortcut from browser.commands on window focus
   useEffect(() => {
     async function refresh() {
       const commands = await browser.commands.getAll();
@@ -57,6 +58,7 @@ function General() {
 
 mountSettings(({ settings }) => {
   const [hash, setHash] = useState(location.hash);
+  // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- subscribe to window hashchange for settings page routing
   useEffect(() => {
     const navigate = () => setHash(location.hash);
     window.addEventListener("hashchange", navigate);

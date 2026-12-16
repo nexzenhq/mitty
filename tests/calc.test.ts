@@ -1,16 +1,16 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
-import { calculate } from "./palette/calc";
-import { cityCodes } from "./palette/city-codes";
-import { colorQuery } from "./palette/color";
-import { convertCurrency, parseCurrency } from "./palette/currency";
+import { calculate } from "../lib/palette/calc";
+import { cityCodes } from "../lib/palette/city-codes";
+import { colorQuery } from "../lib/palette/color";
+import { convertCurrency, parseCurrency } from "../lib/palette/currency";
 import {
   dateQuery,
   findZone,
   suggestTimeQueries,
   timeAliasError,
   timeZoneQuery,
-} from "./palette/time";
+} from "../lib/palette/time";
 
 const answer = (q: string) => calculate(q)?.answer ?? null;
 

@@ -5,7 +5,7 @@ import {
   googleUrl,
   operatorHints,
   toneSpans,
-} from "./background/operators";
+} from "../lib/background/operators";
 
 const now = new Date(2026, 11, 13);
 const titles = (rows: { title: string }[]) => rows.map((r) => r.title);

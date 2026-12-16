@@ -1,6 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
+  "jsPlugins": ["./oxlint-plugin-mitty.mjs"],
+  "rules": {
+    "mitty/no-unreasoned-state-sync": "error",
+    "mitty/no-framework-in-palette": "error"
+  },
   "categories": {
     "correctness": "error"
   },

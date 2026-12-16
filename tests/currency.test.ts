@@ -1,13 +1,13 @@
 /// <reference types="bun" />
 import { expect, test } from "bun:test";
-import { defaultTarget } from "./background/currency";
-import { calculate } from "./palette/calc";
+import { defaultTarget } from "../lib/background/currency";
+import { calculate } from "../lib/palette/calc";
 import {
   currencyName,
   convertCurrency,
   formatCurrency,
   parseCurrency,
-} from "./palette/currency";
+} from "../lib/palette/currency";
 
 test("currency queries are complete amounts with an optional explicit target", () => {
   expect(parseCurrency("45 bdt")).toMatchObject({
