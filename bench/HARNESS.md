@@ -12,7 +12,7 @@ Mitty uses a two-tier benchmarking workflow to measure performance (perf):
 2. **Tier 2 (`bun run bench:browser`):** Scripted Playwright Chromium harness in [bench/scripts/browser.ts](scripts/browser.ts) automating the full browser methodology below (interleaved A/B builds in temp dirs, per-scenario warm-up before timing, CDP `ServiceWorker.stopWorker` cold starts, busy-canvas typing/scroll frames, SW heap, saturated usage batching, add-ons, and correctness checks):
    - One-time setup (isolated in `bench/`, keeps root `node_modules` lean):
      ```sh
-     bun install --cwd bench && (cd bench && bunx playwright install chromium)
+     bun install --cwd bench --frozen-lockfile && (cd bench && bunx playwright install chromium)
      ```
    - Usage:
      ```sh
@@ -26,6 +26,13 @@ Mitty uses a two-tier benchmarking workflow to measure performance (perf):
    - Build-time instrumentation uses `MITTY_PERF=1` (`__MITTY_PERF__` in `wxt.config.ts`, stripped to 0 bytes in normal builds). Older commits without `__MITTY_PERF__` are automatically patched in their temporary copy.
 
 ---
+
+## Reading current reports
+
+- A/B runs pool individual samples for p50 and p95. A regression requires a p50 increase above 15% and at least 0.35 ms (5 µs for micro-operations), with at least two valid pairs agreeing and no opposing or tied pair. The same rule applies to speedups. A material slowdown with mixed or insufficient pairs gets **INVESTIGATE**. Saved snapshot comparisons have no pairing check.
+- **INVALID** means a required timing has zero successful samples on either side. The browser runner exits nonzero by default. **p95!** is advisory and requires at least 40 samples per side. Check failure counts and repeat flagged runs on an idle machine.
+- Use `--build` for fresh worktree bundle sizes. Other runs omit them. Use `--save` without `--base` for a reusable Tier 1 snapshot. Comparing against it warns about changed environments, datasets and scenario coverage.
+- For release history, run `bun run bench:browser --full --head HEAD --out <release>.json` on the same machine with the same seed. Keep the JSON for each release. Compare CPU, OS, Bun, Chromium, headless mode and dataset hash before interpreting trends. Use the same harness version for both builds when confirming a change.
 
 ## Methodology (how `bench/*.json` numbers were measured)
 

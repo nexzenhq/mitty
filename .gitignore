@@ -10,5 +10,4 @@ stats.html
 .vscode
 .ref
 bench/node_modules/
-bench/bun.lock
 bench/.local-baseline.json

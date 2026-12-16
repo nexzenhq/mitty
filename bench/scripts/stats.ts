@@ -16,6 +16,8 @@ export interface ComparisonRow {
   p95DeltaMs: number;
   p95DeltaPercent: number;
   /** Verdict is driven by p50 (and consistency across A/B pairs when provided). */
+  invalid: boolean;
+  investigate: boolean;
   regression: boolean;
   improved: boolean;
   /** True when n >= 40 and p95 crossed the HARNESS.md tail rule even if p50 is ok. */
@@ -77,7 +79,7 @@ export interface VerdictOptions {
   unit?: DisplayUnit;
   /** Minimum absolute p50 change (in ms) before flagging. */
   minAbsMs?: number;
-  /** Minimum relative p50 percent change before flagging (default: 10%). */
+  /** Minimum relative p50 percent change before flagging (default: 15%). */
   minPercent?: number;
   /**
    * Optional per-pair p50 deltas (head - base) from alternating A/B rounds.
@@ -102,20 +104,21 @@ export const compareTuples = (
   const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.005 : 0.35);
   const minPercent = opts.minPercent ?? 15;
 
-  const p50DeltaMs = round4(head[0] - base[0]);
+  const invalid = !base[3] || !head[3];
+  const p50DeltaMs = invalid ? 0 : round4(head[0] - base[0]);
   const p50DeltaPercent =
-    base[0] > 0 ? round2(((head[0] - base[0]) / base[0]) * 100) : 0;
-  const p95DeltaMs = round4(head[1] - base[1]);
+    !invalid && base[0] > 0 ? round2(((head[0] - base[0]) / base[0]) * 100) : 0;
+  const p95DeltaMs = invalid ? 0 : round4(head[1] - base[1]);
   const p95DeltaPercent =
-    base[1] > 0 ? round2(((head[1] - base[1]) / base[1]) * 100) : 0;
+    !invalid && base[1] > 0 ? round2(((head[1] - base[1]) / base[1]) * 100) : 0;
 
   const pairs = opts.pairDeltasMs;
-  const allSlower = !pairs || pairs.every((d) => d > 0);
-  const allFaster = !pairs || pairs.every((d) => d < 0);
+  const allSlower = !pairs || (pairs.length >= 2 && pairs.every((d) => d > 0));
+  const allFaster = !pairs || (pairs.length >= 2 && pairs.every((d) => d < 0));
 
-  const regression =
-    allSlower && p50DeltaMs >= minAbsMs && p50DeltaPercent > minPercent;
+  const slowdown = p50DeltaMs >= minAbsMs && p50DeltaPercent > minPercent;
 
+  const regression = slowdown && allSlower;
   const improved =
     allFaster && -p50DeltaMs >= minAbsMs && -p50DeltaPercent > minPercent;
 
@@ -134,6 +137,8 @@ export const compareTuples = (
     p50DeltaPercent,
     p95DeltaMs,
     p95DeltaPercent,
+    invalid,
+    investigate: slowdown && !allSlower,
     regression,
     improved,
     tailWarning,
@@ -149,6 +154,7 @@ export const formatPair = (
   tuple: TimingTuple,
   unit: DisplayUnit = "ms",
 ): string => {
+  if (!tuple[3]) return "INVALID";
   if (unit === "us") {
     return `${(tuple[0] * 1000).toFixed(1)} / ${(tuple[1] * 1000).toFixed(1)} µs`;
   }
@@ -185,4 +191,16 @@ export const formatTable = (
     cells.map((c, i) => pad(c, widths[i]!, rightAlign[i])).join("  ");
   const sep = widths.map((w) => "-".repeat(w)).join("  ");
   return [line(headers), sep, ...rows.map(line)].join("\n");
+};
+
+export const verdict = (row: ComparisonRow) => {
+  if (row.invalid) return "INVALID";
+  const label = row.regression
+    ? "REGRESS"
+    : row.investigate
+      ? "INVESTIGATE"
+      : row.improved
+        ? "FASTER"
+        : "ok";
+  return row.tailWarning ? label + " · p95!" : label;
 };

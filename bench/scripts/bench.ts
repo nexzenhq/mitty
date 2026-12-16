@@ -26,6 +26,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { environment } from "./environment";
 import { generateDataset, type SyntheticBookmark } from "./dataset";
 import {
   formatKpiDelta,
@@ -37,6 +38,7 @@ import {
 } from "./report";
 import {
   compareTuples,
+  verdict,
   formatPair,
   formatSigned,
   formatSignedDelta,
@@ -131,6 +133,9 @@ Options:
 };
 
 interface BenchReport {
+  environment: ReturnType<typeof environment>;
+  samples: Record<string, number[]>;
+  warnings?: string[];
   date: string;
   commit: string;
   dataset: {
@@ -245,7 +250,10 @@ const buildTier1Visual = (opts: {
     kpis,
     scenarios,
     notes: [
+      ...(headReport.warnings ?? []),
+      `Heap: ${baseReport ? baseReport.heapDeltaMiB + " → " : ""}${headReport.heapDeltaMiB} MiB · Packed usage: ${baseReport ? baseReport.dataset.usageBytesKb + " → " : ""}${headReport.dataset.usageBytesKb} kB`,
       `Dataset: ${headReport.dataset.history} history, ${headReport.dataset.bookmarks} bookmarks, ${headReport.dataset.bangs} bangs, ${headReport.dataset.usageKeys} usage keys (${headReport.dataset.usageBytesKb} kB)`,
+      `${headReport.environment.cpu} · ${headReport.environment.os} · dataset ${headReport.environment.datasetHash.slice(0, 12)}`,
       `Runtime: Bun ${Bun.version} (JSC) · confirm V8/DOM wins with \`bun run bench:browser\``,
     ],
     summary: {
@@ -257,6 +265,30 @@ const buildTier1Visual = (opts: {
 };
 
 // ---- Alternating A/B subprocess orchestrator (`--base <ref>`) ----
+const readBundleSizes = (): Record<string, number> | null => {
+  const dir = join(ROOT, ".output/chrome-mv3");
+  if (!existsSync(dir)) return null;
+  const sizes: Record<string, number> = {};
+  const walk = (base: string, rel = "") => {
+    for (const entry of readdirSync(base)) {
+      const full = join(base, entry);
+      const nextRel = rel ? `${rel}/${entry}` : entry;
+      const st = statSync(full);
+      if (st.isDirectory()) walk(full, nextRel);
+      else sizes[nextRel] = st.size;
+    }
+  };
+  walk(dir);
+  const totalBytes = Object.values(sizes).reduce((a, b) => a + b, 0);
+  const pickKb = (file: string) =>
+    file in sizes ? round2(sizes[file]! / 1000) : 0;
+  return {
+    "background.js": pickKb("background.js"),
+    "overlay.js": pickKb("overlay.js"),
+    "total (kB)": round2(totalBytes / 1000),
+  };
+};
+
 const runBaseComparison = async (args: CliArgs): Promise<number> => {
   const baseRef = args.base!;
   const baseSha = gitCommit(baseRef);
@@ -301,6 +333,19 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
       throw new Error(`tar extract failed: ${tar.stderr.toString().trim()}`);
     }
 
+    // Expose the same serializer in temporary checkouts predating the export.
+    const usagePath = join(baseDir, "lib/background/usage.ts");
+    const usageSource = await Bun.file(usagePath).text();
+    if (!usageSource.includes("export function pack(")) {
+      await Bun.write(
+        usagePath,
+        usageSource.replace(
+          "function pack(u: Usage)",
+          "export function pack(u: Usage = usage)",
+        ),
+      );
+    }
+
     // Mirror WORKTREE into a sibling temp dir so both base and head run from
     // identical %TEMP% paths and symlinked node_modules (eliminates Windows
     // path/cwd/Defender asymmetry).
@@ -310,7 +355,6 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
       "components",
       "package.json",
       "tsconfig.json",
-      ".output",
     ]) {
       const src = join(ROOT, entry);
       if (existsSync(src)) {
@@ -372,25 +416,15 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
     const aggregateReports = (runs: BenchReport[]): BenchReport => {
       const first = runs[0]!;
       const results: Record<string, TimingTuple> = {};
+      const samples: BenchReport["samples"] = {};
       for (const name of Object.keys(first.results)) {
-        const p50s = runs.map((r) => r.results[name]![0]);
-        const p95s = runs.map((r) => r.results[name]![1]);
-        const maxes = runs.map((r) => r.results[name]![2]);
-        const totalN = runs.reduce((a, r) => a + r.results[name]![3], 0);
-        const precision = (first.units[name] ?? "ms") === "us" ? 4 : 2;
-        const round = (v: number) =>
-          precision === 4
-            ? Math.round(v * 10000) / 10000
-            : Math.round(v * 100) / 100;
-        results[name] = [
-          round(median(p50s)),
-          round(median(p95s)),
-          round(Math.max(...maxes)),
-          totalN,
-        ];
+        const pooled = runs.flatMap((run) => run.samples[name]!);
+        samples[name] = pooled;
+        results[name] = summarize(pooled, first.units[name] === "us" ? 4 : 2);
       }
       return {
         ...first,
+        samples,
         heapDeltaMiB: round2(median(runs.map((r) => r.heapDeltaMiB))),
         results,
       };
@@ -398,6 +432,9 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
 
     const baseAgg = aggregateReports(baseRuns);
     const headAgg = aggregateReports(headRuns);
+    baseAgg.commit = baseSha;
+    headAgg.commit = headSha;
+    if (args.build) headAgg.bundlesKb = readBundleSizes();
     const names = Object.keys(headAgg.results).filter(
       (n) => n in baseAgg.results,
     );
@@ -468,13 +505,7 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
         formatPair(r.head, r.unit),
         formatSignedDelta(r.p50DeltaMs, r.unit),
         formatSigned(r.p50DeltaPercent, "%"),
-        r.regression
-          ? "REGRESS"
-          : r.improved
-            ? "FASTER"
-            : r.tailWarning
-              ? "tail?"
-              : "ok",
+        verdict(r),
       ]);
       console.log(
         formatTable(
@@ -491,7 +522,7 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
         ),
       );
       console.log(
-        `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: consistent p50 Δ > 15% across all ${args.rounds} A/B pairs).`,
+        `\nSummary: ${regCount} regression(s), ${impCount} faster, ${compared.filter((r) => r.investigate).length} to investigate, ${compared.filter((r) => r.tailWarning).length} p95 warning(s) across ${compared.length} scenarios.`,
       );
       if (headAgg.bundlesKb) {
         console.log(
@@ -511,6 +542,18 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
 
 // Handle `--base <ref>` BEFORE registering browser mocks and running in-process.
 const cliArgs = parseArgs(process.argv.slice(2));
+if (cliArgs.build) {
+  const res = Bun.spawnSync(["bun", "run", "build"], {
+    cwd: ROOT,
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  if (res.exitCode !== 0) {
+    console.error(res.stdout.toString());
+    process.exit(res.exitCode);
+  }
+}
+
 if (cliArgs.base) {
   process.exit(await runBaseComparison(cliArgs));
 }
@@ -733,11 +776,10 @@ const timeCase = async (
   c: BenchCase,
   defaultRuns: number,
   defaultWarmup: number,
-): Promise<TimingTuple> => {
+): Promise<number[]> => {
   const warmup = c.warmup ?? defaultWarmup;
   const runs = c.runs ?? defaultRuns;
   const batch = c.batch ?? 1;
-  const unit: DisplayUnit = c.unit ?? "ms";
 
   // Flush GC from previous case so allocations don't skew the next measurement.
   Bun.gc(true);
@@ -751,48 +793,15 @@ const timeCase = async (
     for (let b = 0; b < batch; b++) await c.fn();
     samples.push((Bun.nanoseconds() - t0) / 1e6 / batch);
   }
-  return summarize(samples, unit === "us" ? 4 : 2);
+  return samples;
 };
 
 const assert = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(`Correctness assertion failed: ${msg}`);
 };
 
-const readBundleSizes = (): Record<string, number> | null => {
-  const dir = join(ROOT, ".output/chrome-mv3");
-  if (!existsSync(dir)) return null;
-  const sizes: Record<string, number> = {};
-  const walk = (base: string, rel = "") => {
-    for (const entry of readdirSync(base)) {
-      const full = join(base, entry);
-      const nextRel = rel ? `${rel}/${entry}` : entry;
-      const st = statSync(full);
-      if (st.isDirectory()) walk(full, nextRel);
-      else sizes[nextRel] = st.size;
-    }
-  };
-  walk(dir);
-  const totalBytes = Object.values(sizes).reduce((a, b) => a + b, 0);
-  const pickKb = (file: string) =>
-    file in sizes ? round2(sizes[file]! / 1000) : 0;
-  return {
-    "background.js": pickKb("background.js"),
-    "overlay.js": pickKb("overlay.js"),
-    "total (kB)": round2(totalBytes / 1000),
-  };
-};
-
 const main = async () => {
   const args = cliArgs;
-
-  if (args.build) {
-    const res = Bun.spawnSync(["bun", "run", "build"], {
-      cwd: ROOT,
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    if (res.exitCode !== 0) process.exit(res.exitCode);
-  }
 
   // Measure relative heap delta across index + usage load.
   Bun.gc(true);
@@ -873,9 +882,14 @@ const main = async () => {
     'parseCurrency("100 usd to eur") must resolve',
   );
 
+  const packed = usageMod.pack();
+  assert(
+    packed.items.length === dataset.saturatedUsage.items.length &&
+      packed.picks.length === dataset.saturatedUsage.picks.length,
+    "saturated usage did not round-trip",
+  );
   const usageBytesKb = round2(
-    new TextEncoder().encode(JSON.stringify(dataset.saturatedUsage)).length /
-      1000,
+    new TextEncoder().encode(JSON.stringify(packed)).length / 1000,
   );
   assert(
     usageBytesKb < 250,
@@ -1227,17 +1241,22 @@ const main = async () => {
   }
 
   const results: Record<string, TimingTuple> = {};
+  const samples: BenchReport["samples"] = {};
   const units: Record<string, DisplayUnit> = {};
   const started = performance.now();
   for (const c of selected) {
     units[c.name] = c.unit ?? "ms";
-    results[c.name] = await timeCase(c, args.runs, args.warmup);
+    const values = await timeCase(c, args.runs, args.warmup);
+    samples[c.name] = values;
+    results[c.name] = summarize(values, c.unit === "us" ? 4 : 2);
   }
   const elapsedMs = round2(performance.now() - started);
 
   const report: BenchReport = {
     date: new Date().toISOString(),
     commit: gitCommit(),
+    samples,
+    environment: environment(dataset),
     dataset: {
       history: dataset.history.length,
       bookmarks: dataset.bookmarks.length,
@@ -1248,7 +1267,7 @@ const main = async () => {
     heapDeltaMiB,
     units,
     results,
-    bundlesKb: readBundleSizes(),
+    bundlesKb: args.build ? readBundleSizes() : null,
   };
 
   let compared: ComparisonRow[] | undefined;
@@ -1262,6 +1281,25 @@ const main = async () => {
       process.exit(1);
     }
     baseReport = JSON.parse(await Bun.file(args.compare).text()) as BenchReport;
+    if (!baseReport.results)
+      throw new Error("Expected a single Tier 1 baseline from --save.");
+    const warnings: string[] = [];
+    const added = Object.keys(results).filter(
+      (n) => !(n in baseReport!.results),
+    );
+    const missing = Object.keys(baseReport.results).filter(
+      (n) => !(n in results),
+    );
+    if (added.length) warnings.push("No baseline for " + added.join(", "));
+    if (missing.length && !args.filter)
+      warnings.push("Missing from current run: " + missing.join(", "));
+    if (
+      JSON.stringify(baseReport.environment) !==
+      JSON.stringify(report.environment)
+    )
+      warnings.push("Benchmark environment or dataset differs or is unknown.");
+    report.warnings = warnings;
+    for (const warning of warnings) console.warn("Warning: " + warning);
     compared = Object.entries(results)
       .filter(([name]) => name in baseReport!.results)
       .map(([name, head]) =>
@@ -1271,6 +1309,10 @@ const main = async () => {
       );
   }
 
+  if (compared?.some((row) => row.invalid))
+    throw new Error("Invalid baseline: missing timing samples.");
+  if (compared && !compared.length)
+    throw new Error("No matching baseline scenarios.");
   report.visual = buildTier1Visual({
     title: baseReport
       ? `Tier-1 Bun Bench: ${baseReport.commit} vs ${report.commit}`
@@ -1313,7 +1355,7 @@ const main = async () => {
       formatPair(r.head, r.unit),
       formatSignedDelta(r.p50DeltaMs, r.unit),
       formatSigned(r.p50DeltaPercent, "%"),
-      r.regression ? "REGRESS" : r.improved ? "FASTER" : "ok",
+      verdict(r),
     ]);
     console.log(
       formatTable(
@@ -1331,7 +1373,7 @@ const main = async () => {
     );
     const impCount = compared.filter((r) => r.improved).length;
     console.log(
-      `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: p50 Δ > 10% and > floor).`,
+      `\nSummary: ${regCount} regression(s), ${impCount} faster, ${compared.filter((r) => r.investigate).length} to investigate, ${compared.filter((r) => r.tailWarning).length} p95 warning(s) across ${compared.length} scenarios.`,
     );
   } else {
     const rows = Object.entries(results).map(([name, [p50, p95, max, n]]) => {

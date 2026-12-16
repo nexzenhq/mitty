@@ -35,6 +35,7 @@ import {
   populateSyntheticSeed,
   type SeedInfo,
 } from "./chrome-seed";
+import { environment } from "./environment";
 import { generateDataset, type SyntheticDataset } from "./dataset";
 import {
   formatKpiDelta,
@@ -46,6 +47,7 @@ import {
 } from "./report";
 import {
   compareTuples,
+  verdict,
   formatPair,
   formatSigned,
   formatSignedDelta,
@@ -110,6 +112,7 @@ interface PwPage {
 }
 
 interface PwContext {
+  browser(): { version(): string } | null;
   serviceWorkers(): PwWorker[];
   waitForEvent(
     event: "serviceworker",
@@ -318,12 +321,11 @@ const patchLegacyCopy = (copyDir: string) => {
         "browser.storage.local.set({ [STORE_KEY]: pack(usage) }).catch(() => {});",
         `const __u0 = performance.now();
     const __packed = pack(usage);
-    const __bytes = new TextEncoder().encode(JSON.stringify(__packed)).length;
     const __g = globalThis as Record<string, unknown>;
     const __writes = ((__g.__perfUsageWrites ??= []) as unknown[]);
     browser.storage.local.set({ [STORE_KEY]: __packed }).then(
-      () => __writes.push({ ms: performance.now() - __u0, bytes: __bytes, ok: true }),
-      () => __writes.push({ ms: performance.now() - __u0, bytes: __bytes, ok: false }),
+      () => __writes.push({ ms: performance.now() - __u0, ok: true }),
+      () => __writes.push({ ms: performance.now() - __u0, ok: false }),
     );`,
       );
       writeFileSync(usagePath, src);
@@ -612,6 +614,7 @@ interface UsageSessionResult {
 }
 
 interface SessionResult {
+  chromium: string;
   timings: Record<string, { ok: number[]; failures: number }>;
   typingFrames?: FrameStats;
   scrollFrames?: FrameStats & { moved: boolean };
@@ -1276,7 +1279,7 @@ const runSession = async (opts: {
               .map((e) => e.ms);
             const writes =
               (g.__perfUsageWrites as
-                | { ms: number; bytes: number; ok: boolean }[]
+                | { ms: number; ok: boolean }[]
                 | undefined) ?? [];
             return { used, writes };
           })
@@ -1296,6 +1299,7 @@ const runSession = async (opts: {
     }
 
     return {
+      chromium: ctx.browser()?.version() ?? "unknown",
       timings,
       typingFrames,
       scrollFrames,
@@ -1489,6 +1493,14 @@ const main = async () => {
       aggregateSessions(v, resultsByVariant[v.id]!),
     );
 
+    const metadata = {
+      ...environment(dataset, args.seed ?? undefined),
+      chromium: resultsByVariant.A![0]!.chromium,
+      headless: args.headless,
+    };
+    const invalid = aggregated.some((v) =>
+      Object.values(v.timings).some((t) => !t.tuple[3]),
+    );
     const buildTier2Visual = (
       compared?: ComparisonRow[],
     ): UnifiedReportData => {
@@ -1507,7 +1519,7 @@ const main = async () => {
       const kpis: ReportKpi[] = [];
       const wgHead = head.timings["worker | github"]?.tuple;
       const wgBase = base?.timings["worker | github"]?.tuple;
-      if (wgHead) {
+      if (wgHead?.[3] && (!base || wgBase?.[3])) {
         const d = formatKpiDelta(wgBase?.[0], wgHead[0], "ms");
         kpis.push({
           label: "Worker github (p50)",
@@ -1519,7 +1531,7 @@ const main = async () => {
 
       const openHead = head.timings["open | (empty)"]?.tuple;
       const openBase = base?.timings["open | (empty)"]?.tuple;
-      if (openHead) {
+      if (openHead?.[3] && (!base || openBase?.[3])) {
         const d = formatKpiDelta(openBase?.[0], openHead[0], "ms");
         kpis.push({
           label: "Panel Open (p50 / p95)",
@@ -1534,7 +1546,13 @@ const main = async () => {
       const fastKeys = Object.keys(head.timings).filter((k) =>
         k.startsWith("local_fast |"),
       );
-      if (fastKeys.length) {
+      if (
+        fastKeys.length &&
+        fastKeys.every(
+          (k) =>
+            head.timings[k]!.tuple[3] && (!base || base.timings[k]?.tuple[3]),
+        )
+      ) {
         const improvedFast = compared
           ? compared.filter(
               (r) =>
@@ -1584,6 +1602,12 @@ const main = async () => {
         (c) => c.searchBangsRank === 1 && c.extensionsRank > 0 && c.githubHost,
       ).length;
       const notes: string[] = [
+        `${metadata.cpu} · ${metadata.os} · Chromium ${metadata.chromium} · Bun ${metadata.bun}`,
+        ...aggregated.flatMap((v) =>
+          Object.entries(v.timings)
+            .filter(([, t]) => t.failures)
+            .map(([name, t]) => `${v.label} · ${name}: ${t.failures} failed`),
+        ),
         `Seed (${seedInfo.source}): ${seedInfo.urls} URLs, ${seedInfo.visits} visits, ${seedInfo.bookmarks} bookmarks`,
       ];
       if (head.heapMedianMiB !== undefined) {
@@ -1593,12 +1617,12 @@ const main = async () => {
       }
       if (head.scrollFrames) {
         notes.push(
-          `Scroll frames p95: ${head.scrollFrames.p95} ms (moved ${head.scrollFrames.movedCount}/${head.correctness.length})`,
+          `Scroll frames p95: ${base?.scrollFrames ? base.scrollFrames.p95 + " → " : ""}${head.scrollFrames.p95} ms (moved ${head.scrollFrames.movedCount}/${head.correctness.length})`,
         );
       }
       if (head.usage) {
         notes.push(
-          `Usage: used p50=${head.usage.used[0]}ms · write p50=${head.usage.write[0]}ms · store=${head.usage.storedKb}kB · batch=${head.usage.batchingPassed}`,
+          `Usage: used p50=${base?.usage ? base.usage.used[0] + " → " : ""}${head.usage.used[0]}ms · write p50=${base?.usage ? base.usage.write[0] + " → " : ""}${head.usage.write[0]}ms · store=${base?.usage ? base.usage.storedKb + " → " : ""}${head.usage.storedKb}kB · batch=${head.usage.batchingPassed}`,
         );
       }
       notes.push(`Correctness: ${okHead}/${head.correctness.length}`);
@@ -1651,7 +1675,7 @@ const main = async () => {
           .filter((d): d is number => d !== null);
         return compareTuples(k, a!.timings[k]!.tuple, b!.timings[k]!.tuple, {
           unit: "ms",
-          pairDeltasMs: pairDeltasMs.length >= 2 ? pairDeltasMs : undefined,
+          pairDeltasMs,
         });
       });
       const rows = compared.map((r) => {
@@ -1661,16 +1685,10 @@ const main = async () => {
           r.name,
           formatPair(r.base, "ms"),
           formatPair(r.head, "ms"),
-          formatSignedDelta(r.p50DeltaMs, "ms"),
-          formatSigned(r.p50DeltaPercent, "%"),
+          r.invalid ? "-" : formatSignedDelta(r.p50DeltaMs, "ms"),
+          r.invalid ? "-" : formatSigned(r.p50DeltaPercent, "%"),
           failA || failB ? `${failA}/${failB}` : "0",
-          r.regression
-            ? "REGRESS"
-            : r.improved
-              ? "FASTER"
-              : r.tailWarning
-                ? "tail?"
-                : "ok",
+          verdict(r),
         ];
       });
       console.log(
@@ -1691,15 +1709,15 @@ const main = async () => {
       regCount = compared.filter((r) => r.regression).length;
       const impCount = compared.filter((r) => r.improved).length;
       console.log(
-        `\nSummary: ${regCount} regression(s), ${impCount} faster across ${compared.length} scenarios (verdict: consistent p50 Δ > 15% and > 0.35ms).`,
+        `\nSummary: ${regCount} regression(s), ${impCount} faster, ${compared.filter((r) => r.investigate).length} to investigate, ${compared.filter((r) => r.tailWarning).length} p95 warning(s) across ${compared.length} scenarios.`,
       );
     } else {
       const a = aggregated[0]!;
       const rows = Object.entries(a.timings).map(([k, { tuple, failures }]) => [
         k,
-        `${tuple[0].toFixed(2)} ms`,
-        `${tuple[1].toFixed(2)} ms`,
-        `${tuple[2].toFixed(2)} ms`,
+        tuple[3] ? `${tuple[0].toFixed(2)} ms` : "INVALID",
+        tuple[3] ? `${tuple[1].toFixed(2)} ms` : "INVALID",
+        tuple[3] ? `${tuple[2].toFixed(2)} ms` : "INVALID",
         String(tuple[3]),
         failures ? `${failures} fail` : "0",
       ]);
@@ -1764,6 +1782,7 @@ const main = async () => {
         date: new Date().toISOString().slice(0, 10),
         format:
           "Milliseconds as [p50, p95, max, n]. p50 is median, p95 uses nearest rank.",
+        environment: metadata,
         suite: args.suite,
         sessionsPerVariant: args.sessions,
         samplesPerSession: args.samples,
@@ -1783,7 +1802,12 @@ const main = async () => {
     }
     console.log("");
 
-    if ((regCount > 0 || correctnessFailed || usageFailed) && !args.noFail) {
+    if (invalid)
+      console.error("INVALID: required scenarios have no valid samples.");
+    if (
+      (invalid || regCount > 0 || correctnessFailed || usageFailed) &&
+      !args.noFail
+    ) {
       process.exitCode = 1;
     }
   } finally {

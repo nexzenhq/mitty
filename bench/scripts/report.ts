@@ -33,6 +33,7 @@ export interface ReportScenario {
   p50DeltaMs?: number;
   p95DeltaPercent?: number;
   p95DeltaMs?: number;
+  investigate?: boolean;
   regression?: boolean;
   improved?: boolean;
   tailWarning?: boolean;
@@ -64,6 +65,7 @@ const esc = (s: string): string =>
     .replace(/"/g, "&quot;");
 
 const barColorHead = (s: ReportScenario): string => {
+  if (s.investigate || s.tailWarning) return "var(--r-gold)";
   if (s.regression) return "#f87171";
   return "#34d399";
 };
@@ -103,13 +105,15 @@ const renderBarSection = (opts: {
       const basePct =
         baseVal !== null ? Math.max(1.5, (baseVal / maxVal) * 100) : 0;
       const badge =
-        mode === "p50" && r.regression
-          ? `<span class="pill reg">REGRESS</span>`
-          : mode === "p50" && r.improved
-            ? `<span class="pill ok">FASTER</span>`
-            : mode === "p95" && r.tailWarning
-              ? `<span class="pill warn">TAIL</span>`
-              : "";
+        mode === "p50" && r.investigate
+          ? '<span class="pill warn">INVESTIGATE</span>'
+          : mode === "p50" && r.regression
+            ? `<span class="pill reg">REGRESS</span>`
+            : mode === "p50" && r.improved
+              ? `<span class="pill ok">FASTER</span>`
+              : mode === "p95" && r.tailWarning
+                ? `<span class="pill warn">TAIL</span>`
+                : "";
 
       if (isAB && baseVal !== null) {
         const delta = mode === "p50" ? r.p50DeltaPercent : r.p95DeltaPercent;
@@ -118,7 +122,7 @@ const renderBarSection = (opts: {
             ? `<span class="delta ${r.regression && mode === "p50" ? "bad" : r.improved && mode === "p50" ? "good" : ""}">${esc(formatSigned(delta, "%"))}</span>`
             : "";
         return `<div class="bar-row">
-          <div class="bar-label" title="${esc(r.name)}">${esc(r.name)} ${badge}</div>
+          <div class="bar-label" title="${esc(r.name)}">${esc(r.name)} ${badge} ${mode === "p95" ? "n=" + r.base?.[3] + "/" + r.head[3] : ""}</div>
           <div class="bar-tracks">
             <div class="track"><div class="fill base" style="width:${basePct.toFixed(1)}%"></div></div>
             <div class="track"><div class="fill" style="width:${headPct.toFixed(1)}%;background:${barColorHead(r)}"></div></div>
@@ -154,8 +158,13 @@ const renderBarSection = (opts: {
 
 /** Render a standalone dark-mode HTML visual dashboard for any Tier-1 or Tier-2 report. */
 export const renderHtmlReport = (data: UnifiedReportData): string => {
-  const msRows = data.scenarios.filter((s) => s.unit === "ms");
-  const usRows = data.scenarios.filter((s) => s.unit === "us");
+  const valid = data.scenarios.filter(
+    (r) => r.head[3] && (!r.base || r.base[3]),
+  );
+  const invalid = data.scenarios.length - valid.length;
+  const warnings = valid.filter((r) => r.investigate || r.tailWarning).length;
+  const msRows = valid.filter((s) => s.unit === "ms");
+  const usRows = valid.filter((s) => s.unit === "us");
 
   // Top tail rows: show top 10 highest p95 ms scenarios (plus any flagged tail warnings).
   const tailRows = [...msRows]
@@ -164,17 +173,9 @@ export const renderHtmlReport = (data: UnifiedReportData): string => {
         Math.max(b.head[1], b.base?.[1] ?? 0) -
         Math.max(a.head[1], a.base?.[1] ?? 0),
     )
-    .slice(0, 10);
+    .filter((r, i) => i < 10 || r.tailWarning);
 
-  const sampleCounts = data.scenarios
-    .map((s) => s.head[3])
-    .filter((n) => n > 0);
-  const sampleMin = sampleCounts.length ? Math.min(...sampleCounts) : 0;
-  const tailNote =
-    sampleMin < 40
-      ? `p95 informational only at n = ${sampleMin} (use --full for n >= 40)`
-      : `p95 nearest-rank at n = ${sampleMin}`;
-
+  const tailNote = "Nearest rank · informational below 40 samples per side";
   const kpiHtml = data.kpis
     .map(
       (k) => `<div class="kpi">
@@ -189,13 +190,17 @@ export const renderHtmlReport = (data: UnifiedReportData): string => {
     ? `<div class="notes">${data.notes.map((n) => `<span>${esc(n)}</span>`).join("")}</div>`
     : "";
 
-  const statusTone = data.summary.regressions > 0 ? "bad" : "good";
-  const statusText =
-    data.summary.regressions > 0
-      ? `${data.summary.regressions} regression(s)`
-      : data.summary.improved > 0
-        ? `0 regressions · ${data.summary.improved} faster`
-        : "0 regressions";
+  const statusTone =
+    invalid || data.summary.regressions ? "bad" : warnings ? "warn" : "good";
+  const statusText = invalid
+    ? `${invalid} invalid scenario(s)`
+    : warnings
+      ? `${data.summary.regressions} regression(s) · ${warnings} to investigate`
+      : data.summary.regressions > 0
+        ? `${data.summary.regressions} regression(s)`
+        : data.summary.improved > 0
+          ? `0 regressions · ${data.summary.improved} faster`
+          : "0 regressions";
 
   return `<!doctype html>
 <html lang="en">
@@ -234,6 +239,7 @@ export const renderHtmlReport = (data: UnifiedReportData): string => {
     border-radius: 999px;
     border: 1px solid var(--r-border);
   }
+  .status-badge.warn { color: var(--r-gold); }
   .status-badge.good { color: var(--r-green); background: color-mix(in srgb, var(--r-green) 12%, transparent); border-color: color-mix(in srgb, var(--r-green) 35%, transparent); }
   .status-badge.bad { color: var(--r-red); background: color-mix(in srgb, var(--r-red) 12%, transparent); border-color: color-mix(in srgb, var(--r-red) 35%, transparent); }
   .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -353,6 +359,7 @@ export const renderHtmlReport = (data: UnifiedReportData): string => {
     baseLabel: data.baseLabel,
     headLabel: data.headLabel,
   })}
+  ${renderBarSection({ title: "Tail warnings (µs/op)", subtitle: tailNote, rows: usRows.filter((r) => r.tailWarning), mode: "p95", baseLabel: data.baseLabel, headLabel: data.headLabel })}
   ${notesHtml}
 </div>
 </body>
@@ -374,6 +381,7 @@ export const rowsToReportScenarios = (
     p95DeltaPercent: r.p95DeltaPercent,
     regression: r.regression,
     improved: r.improved,
+    investigate: r.investigate,
     tailWarning: r.tailWarning,
   }));
 

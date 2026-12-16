@@ -10,7 +10,6 @@ interface PerfWorkerEntry {
 
 interface PerfUsageWriteEntry {
   ms: number;
-  bytes: number;
   ok: boolean;
 }
 
