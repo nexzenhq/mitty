@@ -631,6 +631,9 @@ export function startPalette() {
     sel = Math.min(sel, Math.max(items.length - 1, 0));
     if (q !== lastQuery) sel = 0;
     lastQuery = q;
+    if (typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__) {
+      window.__perfRendered = q;
+    }
     render();
     if (sum && !conversion) {
       scheduleSave({ expr: q.trim(), answer: sum.answer, kind: "math" });

@@ -1,6 +1,32 @@
 # Perf harness
 
-How mitty's p50/p95/p99 numbers in `perf/*.json` were measured. The scripts were never kept, so this is enough to rebuild them. Every past run used a Playwright Chromium on one Windows machine with a copy of real browsing history.
+Mitty uses a two-tier perf workflow:
+
+1. **Tier 1 (`bun run bench`):** Fast (~1s), zero-browser Bun microbenchmarks in [perf/scripts/bench.ts](scripts/bench.ts) running against the real background/palette modules on a deterministic synthetic dataset (~18.3k history URLs, 136 bookmarks, 13.5k bangs, saturated learned usage). Use this on every perf tweak:
+   ```sh
+   bun run bench --save            # save local baseline (perf/.local-baseline.json)
+   bun run bench --compare         # diff current tree against baseline
+   bun run bench --filter ranking  # sub-second filtered iteration
+   ```
+2. **Tier 2 (`bun run perf:browser`):** Scripted Playwright Chromium harness in [perf/scripts/browser.ts](scripts/browser.ts) automating the full browser methodology below (interleaved A/B builds in temp dirs, CDP `ServiceWorker.stopWorker` cold starts, busy-canvas typing/scroll frames, SW heap, saturated usage batching, add-ons, and correctness checks).
+   - One-time setup (isolated in `perf/`, keeps root `node_modules` lean):
+     ```sh
+     bun install --cwd perf && bunx --cwd perf playwright install chromium
+     ```
+   - Usage:
+     ```sh
+     bun run perf:browser                                     # quick single-build check (WORKTREE)
+     bun run perf:browser --base main --head WORKTREE         # quick A/B (2 sessions/variant)
+     bun run perf:browser --base main --head HEAD --full      # full A/B (6 sessions/variant, n=48)
+     bun run perf:browser --seed /path/to/seed --out out.json # use frozen real Chrome seed
+     ```
+   - Build-time instrumentation uses `MITTY_PERF=1` (`__MITTY_PERF__` in `wxt.config.ts`, stripped to 0 bytes in normal builds). Older commits without `__MITTY_PERF__` are automatically patched in their temporary copy.
+
+---
+
+## Methodology (how `perf/*.json` numbers were measured)
+
+How mitty's p50/p95/p99 numbers in `perf/*.json` were measured. Every past run used a Playwright Chromium on one Windows machine with a copy of real browsing history.
 
 Runs so far:
 

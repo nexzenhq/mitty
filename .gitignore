@@ -9,3 +9,6 @@ stats.html
 *.pem
 .vscode
 .ref
+perf/node_modules/
+perf/bun.lock
+perf/.local-baseline.json

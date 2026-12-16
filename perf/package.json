@@ -1,0 +1,8 @@
+{
+  "name": "mitty-perf-harness",
+  "private": true,
+  "description": "Isolated Playwright dependency for Mitty's Tier-2 browser perf harness.",
+  "devDependencies": {
+    "playwright": "^1.56.0"
+  }
+}

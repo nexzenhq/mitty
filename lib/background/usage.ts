@@ -114,6 +114,17 @@ function scheduleSave() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
+    if (typeof __MITTY_PERF__ !== "undefined" && __MITTY_PERF__) {
+      const t0 = performance.now();
+      const packed = pack(usage);
+      const bytes = new TextEncoder().encode(JSON.stringify(packed)).length;
+      const writes = (globalThis.__perfUsageWrites ??= []);
+      browser.storage.local.set({ [STORE_KEY]: packed }).then(
+        () => writes.push({ ms: performance.now() - t0, bytes, ok: true }),
+        () => writes.push({ ms: performance.now() - t0, bytes, ok: false }),
+      );
+      return;
+    }
     browser.storage.local.set({ [STORE_KEY]: pack(usage) }).catch(() => {});
   }, SAVE_DELAY);
 }
