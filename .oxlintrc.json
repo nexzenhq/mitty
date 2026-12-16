@@ -3,6 +3,7 @@
   "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
   "jsPlugins": ["./oxlint-plugin-mitty.mjs"],
   "rules": {
+    "typescript/no-explicit-any": "error",
     "mitty/no-unreasoned-state-sync": "error",
     "mitty/no-framework-in-palette": "error"
   },
