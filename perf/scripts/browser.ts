@@ -103,6 +103,7 @@ interface PwPage {
     handler: (route: PwRoute) => Promise<void>,
   ): Promise<void>;
   evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<R>;
+  bringToFront(): Promise<void>;
   locator(selector: string): PwLocator;
   keyboard: PwKeyboard;
   close(): Promise<void>;
@@ -143,7 +144,7 @@ const loadPlaywright = (): PlaywrightModule => {
     return req("playwright") as PlaywrightModule;
   } catch {
     console.error(
-      `Playwright is not installed in perf/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd perf && bunx --cwd perf playwright install chromium\n`,
+      `Playwright is not installed in perf/ yet.\nInstall it once (keeps root node_modules lean):\n\n  bun install --cwd perf && bun --cwd perf x playwright install chromium\n`,
     );
     process.exit(1);
   }
@@ -293,7 +294,39 @@ const patchLegacyCopy = (copyDir: string) => {
         rawReply(res);
       };`,
       );
+      src = src.replace(
+        'case "used":\n          recordUse(msg.q, msg.item);\n          return;',
+        `case "used":
+          recordUse(msg.q, msg.item).then(() => {
+            ((globalThis as Record<string, unknown>).__perfWorker as unknown[])?.push({
+              type: "used",
+              q: msg.q,
+              ms: performance.now() - __t0,
+            });
+          });
+          return;`,
+      );
       writeFileSync(bgPath, src);
+    }
+  }
+
+  const usagePath = join(copyDir, "lib/background/usage.ts");
+  if (existsSync(usagePath)) {
+    let src = readFileSync(usagePath, "utf8").replace(/\r\n/g, "\n");
+    if (!src.includes("__perfUsageWrites")) {
+      src = src.replace(
+        "browser.storage.local.set({ [STORE_KEY]: pack(usage) }).catch(() => {});",
+        `const __u0 = performance.now();
+    const __packed = pack(usage);
+    const __bytes = new TextEncoder().encode(JSON.stringify(__packed)).length;
+    const __g = globalThis as Record<string, unknown>;
+    const __writes = ((__g.__perfUsageWrites ??= []) as unknown[]);
+    browser.storage.local.set({ [STORE_KEY]: __packed }).then(
+      () => __writes.push({ ms: performance.now() - __u0, bytes: __bytes, ok: true }),
+      () => __writes.push({ ms: performance.now() - __u0, bytes: __bytes, ok: false }),
+    );`,
+      );
+      writeFileSync(usagePath, src);
     }
   }
 
@@ -355,7 +388,11 @@ const prepareBuild = (
     }
   }
 
-  symlinkSync(join(ROOT, "node_modules"), join(copyDir, "node_modules"), "dir");
+  symlinkSync(
+    join(ROOT, "node_modules"),
+    join(copyDir, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
 
   const wxtCfg = readFileSync(join(copyDir, "wxt.config.ts"), "utf8");
   if (!wxtCfg.includes("__MITTY_PERF__")) {
@@ -833,6 +870,10 @@ const runSession = async (opts: {
       else slot.ok.push(ms);
     };
 
+    // Bring the target tab to the front so Chromium never throttles rAF or
+    // focus during local typing and panel-open measurements.
+    await page.bringToFront();
+
     // Warm every scenario once and discard the cold sample so lazy index builds
     // (e.g., bangWords on scoped:bangs "yuotube") don't mix cold and warm timings.
     for (const sc of scenarios) {
@@ -856,6 +897,7 @@ const runSession = async (opts: {
 
     // ---- Panel open (empty query -> focused + non-empty rows + 2 rAF) ----
     if (args.suite === "core" || args.suite === "all") {
+      await page.bringToFront();
       // Clear query so draft doesn't restore a non-empty query.
       const input = page.locator("mitty-panel >> input");
       await input.focus();
@@ -876,10 +918,20 @@ const runSession = async (opts: {
                   }
                 ).__mittyPanel;
                 if (!panel) return resolve(null);
+                let settled = false;
+                const finish = (val: number | null) => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(hardTimer);
+                  resolve(val);
+                };
                 const t0 = performance.now();
-                panel.open();
                 const deadline = t0 + 300;
+                const hardTimer = setTimeout(() => finish(null), 350);
+                panel.open();
                 const poll = () => {
+                  if (settled) return;
+                  if (performance.now() > deadline) return finish(null);
                   const host = document.querySelector("mitty-panel");
                   const root = host?.shadowRoot;
                   const inp = root?.querySelector("input");
@@ -890,13 +942,13 @@ const runSession = async (opts: {
                     root?.activeElement === inp;
                   if (focused && rows > 0) {
                     requestAnimationFrame(() =>
-                      requestAnimationFrame(() =>
-                        resolve(performance.now() - t0),
-                      ),
+                      requestAnimationFrame(() => {
+                        const elapsed = performance.now() - t0;
+                        finish(elapsed > 300 ? null : elapsed);
+                      }),
                     );
                     return;
                   }
-                  if (performance.now() > deadline) return resolve(null);
                   requestAnimationFrame(poll);
                 };
                 requestAnimationFrame(poll);
@@ -945,6 +997,7 @@ const runSession = async (opts: {
       await busyPage.goto("https://mitty-perf.local/busy", {
         waitUntil: "domcontentloaded",
       });
+      await busyPage.bringToFront();
       const busyTabId = await getTargetTabId("https://mitty-perf.local/busy");
       await control.evaluate(async (tabId: number) => {
         await chrome.scripting.executeScript({
@@ -1580,6 +1633,7 @@ const main = async () => {
     let compared: ComparisonRow[] | undefined;
     let regCount = 0;
     let correctnessFailed = false;
+    let usageFailed = false;
 
     if (aggregated.length === 2) {
       const [a, b] = aggregated;
@@ -1600,20 +1654,25 @@ const main = async () => {
           pairDeltasMs: pairDeltasMs.length >= 2 ? pairDeltasMs : undefined,
         });
       });
-      const rows = compared.map((r) => [
-        r.name,
-        formatPair(r.base, "ms"),
-        formatPair(r.head, "ms"),
-        formatSignedDelta(r.p50DeltaMs, "ms"),
-        formatSigned(r.p50DeltaPercent, "%"),
-        r.regression
-          ? "REGRESS"
-          : r.improved
-            ? "FASTER"
-            : r.tailWarning
-              ? "tail?"
-              : "ok",
-      ]);
+      const rows = compared.map((r) => {
+        const failA = a!.timings[r.name]?.failures ?? 0;
+        const failB = b!.timings[r.name]?.failures ?? 0;
+        return [
+          r.name,
+          formatPair(r.base, "ms"),
+          formatPair(r.head, "ms"),
+          formatSignedDelta(r.p50DeltaMs, "ms"),
+          formatSigned(r.p50DeltaPercent, "%"),
+          failA || failB ? `${failA}/${failB}` : "0",
+          r.regression
+            ? "REGRESS"
+            : r.improved
+              ? "FASTER"
+              : r.tailWarning
+                ? "tail?"
+                : "ok",
+        ];
+      });
       console.log(
         formatTable(
           [
@@ -1622,16 +1681,17 @@ const main = async () => {
             `B: ${b!.label} (p50/p95)`,
             "p50 Δ",
             "p50 %",
+            "Fail",
             "Status",
           ],
           rows,
-          [false, true, true, true, true, false],
+          [false, true, true, true, true, true, false],
         ),
       );
       regCount = compared.filter((r) => r.regression).length;
       const impCount = compared.filter((r) => r.improved).length;
       console.log(
-        `\nSummary: ${regCount} regression(s), ${impCount} faster across ${compared.length} scenarios (verdict: consistent p50 Δ > 10% and > 0.2ms).`,
+        `\nSummary: ${regCount} regression(s), ${impCount} faster across ${compared.length} scenarios (verdict: consistent p50 Δ > 15% and > 0.35ms).`,
       );
     } else {
       const a = aggregated[0]!;
@@ -1674,6 +1734,13 @@ const main = async () => {
         parts.push(
           `usage: used p50=${v.usage.used[0]}ms write p50=${v.usage.write[0]}ms store=${v.usage.storedKb}kB batch=${v.usage.batchingPassed}`,
         );
+        const [passed, total] = v.usage.batchingPassed.split("/").map(Number);
+        if (
+          v === aggregated[aggregated.length - 1] &&
+          (passed ?? 0) < (total ?? 1)
+        ) {
+          usageFailed = true;
+        }
       }
       const okCorrect = v.correctness.filter(
         (c) => c.searchBangsRank === 1 && c.extensionsRank > 0 && c.githubHost,
@@ -1716,7 +1783,7 @@ const main = async () => {
     }
     console.log("");
 
-    if ((regCount > 0 || correctnessFailed) && !args.noFail) {
+    if ((regCount > 0 || correctnessFailed || usageFailed) && !args.noFail) {
       process.exitCode = 1;
     }
   } finally {

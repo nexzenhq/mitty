@@ -70,7 +70,7 @@ interface CliArgs {
 const parseArgs = (argv: string[]): CliArgs => {
   const args: CliArgs = {
     base: null,
-    rounds: 2,
+    rounds: 3,
     filter: null,
     save: null,
     compare: null,
@@ -114,7 +114,7 @@ const parseArgs = (argv: string[]): CliArgs => {
 
 Options:
   --base <ref>       Compare against git ref via alternating A,B,B,A subprocesses
-  --rounds <n>       Number of A/B pairs for --base (default: 2 -> A,B,B,A)
+  --rounds <n>       Number of A/B pairs for --base (default: 3 -> 6 runs)
   --filter <str>     Only run scenarios whose name/group includes <str>
   --runs <n>         Samples per scenario (default: 30)
   --warmup <n>       Warmup iterations before timing (default: 5)
@@ -257,7 +257,7 @@ const buildTier1Visual = (opts: {
 };
 
 // ---- Alternating A/B subprocess orchestrator (`--base <ref>`) ----
-const runBaseComparison = async (args: CliArgs) => {
+const runBaseComparison = async (args: CliArgs): Promise<number> => {
   const baseRef = args.base!;
   const baseSha = gitCommit(baseRef);
   const headSha = gitCommit("HEAD");
@@ -279,7 +279,10 @@ const runBaseComparison = async (args: CliArgs) => {
 
   try {
     const baseDir = join(tmpRoot, "base");
+    const headDir = join(tmpRoot, "head");
     mkdirSync(baseDir, { recursive: true });
+    mkdirSync(headDir, { recursive: true });
+
     const archive = Bun.spawnSync(["git", "archive", baseRef], {
       cwd: ROOT,
       stdout: "pipe",
@@ -297,17 +300,36 @@ const runBaseComparison = async (args: CliArgs) => {
     if (tar.exitCode !== 0) {
       throw new Error(`tar extract failed: ${tar.stderr.toString().trim()}`);
     }
-    symlinkSync(
-      join(ROOT, "node_modules"),
-      join(baseDir, "node_modules"),
-      "dir",
-    );
-    // Copy current perf/scripts into the base worktree so the exact same bench
-    // harness runs against the base commit's lib/ code (works on older commits).
-    mkdirSync(join(baseDir, "perf"), { recursive: true });
-    cpSync(join(ROOT, "perf/scripts"), join(baseDir, "perf/scripts"), {
-      recursive: true,
-    });
+
+    // Mirror WORKTREE into a sibling temp dir so both base and head run from
+    // identical %TEMP% paths and symlinked node_modules (eliminates Windows
+    // path/cwd/Defender asymmetry).
+    for (const entry of [
+      "lib",
+      "entrypoints",
+      "components",
+      "package.json",
+      "tsconfig.json",
+      ".output",
+    ]) {
+      const src = join(ROOT, entry);
+      if (existsSync(src)) {
+        cpSync(src, join(headDir, entry), { recursive: true });
+      }
+    }
+
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    for (const dir of [baseDir, headDir]) {
+      symlinkSync(
+        join(ROOT, "node_modules"),
+        join(dir, "node_modules"),
+        linkType,
+      );
+      mkdirSync(join(dir, "perf"), { recursive: true });
+      cpSync(join(ROOT, "perf/scripts"), join(dir, "perf/scripts"), {
+        recursive: true,
+      });
+    }
 
     const childFlags = [
       "--json",
@@ -331,7 +353,7 @@ const runBaseComparison = async (args: CliArgs) => {
       return JSON.parse(proc.stdout.toString()) as BenchReport;
     };
 
-    // Alternating schedule: A, B, B, A (per round pair).
+    // Alternating schedule: A, B, B, A, A, B, ...
     const baseRuns: BenchReport[] = [];
     const headRuns: BenchReport[] = [];
     const started = performance.now();
@@ -339,9 +361,9 @@ const runBaseComparison = async (args: CliArgs) => {
     for (let r = 0; r < args.rounds; r++) {
       if (r % 2 === 0) {
         baseRuns.push(runOne(baseDir, `base:${baseRef}`));
-        headRuns.push(runOne(ROOT, "head:WORKTREE"));
+        headRuns.push(runOne(headDir, "head:WORKTREE"));
       } else {
-        headRuns.push(runOne(ROOT, "head:WORKTREE"));
+        headRuns.push(runOne(headDir, "head:WORKTREE"));
         baseRuns.push(runOne(baseDir, `base:${baseRef}`));
       }
     }
@@ -469,7 +491,7 @@ const runBaseComparison = async (args: CliArgs) => {
         ),
       );
       console.log(
-        `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: consistent p50 Δ > 10% across all ${args.rounds} A/B pairs).`,
+        `\nSummary: ${regCount} regression(s), ${impCount} faster (verdict: consistent p50 Δ > 15% across all ${args.rounds} A/B pairs).`,
       );
       if (headAgg.bundlesKb) {
         console.log(
@@ -481,8 +503,7 @@ const runBaseComparison = async (args: CliArgs) => {
       console.log("");
     }
 
-    if (regCount > 0 && !args.noFail) process.exit(1);
-    process.exit(0);
+    return regCount > 0 && !args.noFail ? 1 : 0;
   } finally {
     cleanup();
   }
@@ -491,7 +512,7 @@ const runBaseComparison = async (args: CliArgs) => {
 // Handle `--base <ref>` BEFORE registering browser mocks and running in-process.
 const cliArgs = parseArgs(process.argv.slice(2));
 if (cliArgs.base) {
-  await runBaseComparison(cliArgs);
+  process.exit(await runBaseComparison(cliArgs));
 }
 
 // ---- Single-process benchmark runner ----

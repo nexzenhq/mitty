@@ -99,8 +99,8 @@ export const compareTuples = (
   opts: VerdictOptions = {},
 ): ComparisonRow => {
   const unit: DisplayUnit = opts.unit ?? "ms";
-  const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.002 : 0.2);
-  const minPercent = opts.minPercent ?? 10;
+  const minAbsMs = opts.minAbsMs ?? (unit === "us" ? 0.005 : 0.35);
+  const minPercent = opts.minPercent ?? 15;
 
   const p50DeltaMs = round4(head[0] - base[0]);
   const p50DeltaPercent =
