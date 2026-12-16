@@ -6,12 +6,11 @@
 // Usage:
 //   bun run bench                              # single run (~1.5s)
 //   bun run bench --base main                  # alternating A,B,B,A subprocess comparison (~7s)
-//   bun run bench --base main --html out.html  # A/B comparison + dark-mode HTML visual report
 //   bun run bench --filter palette             # sub-second filtered iteration
 //   bun run bench --save [path]                # save baseline JSON (default bench/.local-baseline.json)
 //   bun run bench --compare [path]             # compare against saved baseline JSON
 //   bun run bench --build                      # run wxt build first for fresh bundle sizes
-//   bun run bench --json                       # machine-readable JSON (includes `visual` payload)
+//   bun run bench --json                       # machine-readable JSON
 
 import { plugin } from "bun";
 import {
@@ -28,14 +27,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { environment } from "./environment";
 import { generateDataset, type SyntheticBookmark } from "./dataset";
-import {
-  formatKpiDelta,
-  renderHtmlReport,
-  rowsToReportScenarios,
-  type ReportKpi,
-  type ReportScenario,
-  type UnifiedReportData,
-} from "./report";
 import {
   compareTuples,
   verdict,
@@ -61,7 +52,6 @@ interface CliArgs {
   filter: string | null;
   save: string | null;
   compare: string | null;
-  html: string | null;
   runs: number;
   warmup: number;
   json: boolean;
@@ -76,7 +66,6 @@ const parseArgs = (argv: string[]): CliArgs => {
     filter: null,
     save: null,
     compare: null,
-    html: null,
     runs: 30,
     warmup: 5,
     json: false,
@@ -99,8 +88,6 @@ const parseArgs = (argv: string[]): CliArgs => {
       const next = argv[i + 1];
       args.compare =
         next && !next.startsWith("--") ? argv[++i]! : DEFAULT_BASELINE;
-    } else if (a === "--html" && argv[i + 1]) {
-      args.html = resolve(argv[++i]!);
     } else if (a === "--runs" && argv[i + 1]) {
       args.runs = Math.max(5, Number(argv[++i]) || 30);
     } else if (a === "--warmup" && argv[i + 1]) {
@@ -122,7 +109,6 @@ Options:
   --warmup <n>       Warmup iterations before timing (default: 5)
   --save [path]      Save results JSON (default: bench/.local-baseline.json)
   --compare [path]   Compare against baseline JSON (default: bench/.local-baseline.json)
-  --html <path>      Generate a dark-mode HTML visual report at <path>
   --build            Run \`bun run build\` first and report bundle sizes
   --json             Emit JSON report to stdout
   --no-fail          Exit 0 even when regressions are detected`);
@@ -133,6 +119,8 @@ Options:
 };
 
 interface BenchReport {
+  elapsedMs: number;
+  compared?: ComparisonRow[];
   environment: ReturnType<typeof environment>;
   samples: Record<string, number[]>;
   warnings?: string[];
@@ -149,119 +137,11 @@ interface BenchReport {
   units: Record<string, DisplayUnit>;
   results: Record<string, TimingTuple>;
   bundlesKb: Record<string, number> | null;
-  visual?: UnifiedReportData;
 }
 
 const gitCommit = (ref = "HEAD", cwd = ROOT): string => {
   const proc = Bun.spawnSync(["git", "rev-parse", "--short", ref], { cwd });
   return proc.stdout.toString().trim() || "unknown";
-};
-
-const buildTier1Visual = (opts: {
-  title: string;
-  subtitle: string;
-  baseLabel?: string;
-  headLabel: string;
-  headReport: BenchReport;
-  baseReport?: BenchReport;
-  compared?: ComparisonRow[];
-}): UnifiedReportData => {
-  const {
-    title,
-    subtitle,
-    baseLabel,
-    headLabel,
-    headReport,
-    baseReport,
-    compared,
-  } = opts;
-
-  const scenarios: ReportScenario[] = compared
-    ? rowsToReportScenarios(compared)
-    : Object.entries(headReport.results).map(([name, tuple]) => ({
-        name,
-        unit: headReport.units[name] ?? "ms",
-        head: tuple,
-      }));
-
-  const findTuple = (
-    rep: BenchReport | undefined,
-    key: string,
-  ): TimingTuple | undefined => rep?.results[key];
-
-  const kpis: ReportKpi[] = [];
-  const ghHead = findTuple(headReport, 'query "github"');
-  const ghBase = findTuple(baseReport, 'query "github"');
-  if (ghHead) {
-    const d = formatKpiDelta(ghBase?.[0], ghHead[0], "ms");
-    kpis.push({
-      label: 'Query "github" (p50)',
-      value: formatValue(ghHead[0], "ms"),
-      sub: d.sub,
-      tone: d.tone,
-    });
-  }
-
-  const typoHead = findTuple(headReport, "query (cold typo vocab)");
-  const typoBase = findTuple(baseReport, "query (cold typo vocab)");
-  if (typoHead) {
-    const d = formatKpiDelta(typoBase?.[0], typoHead[0], "ms");
-    kpis.push({
-      label: "Cold Typo Vocab (p50)",
-      value: formatValue(typoHead[0], "ms"),
-      sub: d.sub,
-      tone: d.tone,
-    });
-  }
-
-  const bootHead = findTuple(headReport, "boot:snapshot+bangs");
-  const bootBase = findTuple(baseReport, "boot:snapshot+bangs");
-  if (bootHead) {
-    const d = formatKpiDelta(bootBase?.[0], bootHead[0], "ms");
-    kpis.push({
-      label: "Worker Boot (p50)",
-      value: formatValue(bootHead[0], "ms"),
-      sub: d.sub,
-      tone: d.tone,
-    });
-  }
-
-  const bundles = headReport.bundlesKb;
-  kpis.push({
-    label: bundles ? "Extension Bundles" : "Index Heap Delta",
-    value: bundles
-      ? `${bundles["background.js"]} / ${bundles["overlay.js"]} kB`
-      : `${headReport.heapDeltaMiB} MiB`,
-    sub: bundles
-      ? `bg / overlay · heap Δ ${headReport.heapDeltaMiB} MiB`
-      : `${headReport.dataset.history} history · ${headReport.dataset.bangs} bangs`,
-    tone: "neutral",
-  });
-
-  const regCount = compared ? compared.filter((r) => r.regression).length : 0;
-  const impCount = compared ? compared.filter((r) => r.improved).length : 0;
-
-  return {
-    tier: "tier1",
-    title,
-    subtitle,
-    baseLabel,
-    headLabel,
-    kpis,
-    scenarios,
-    notes: [
-      ...(headReport.warnings ?? []),
-      `Heap: ${baseReport ? baseReport.heapDeltaMiB + " → " : ""}${headReport.heapDeltaMiB} MiB · Packed usage: ${baseReport ? baseReport.dataset.usageBytesKb + " → " : ""}${headReport.dataset.usageBytesKb} kB`,
-      `Dataset: ${headReport.dataset.history} history, ${headReport.dataset.bookmarks} bookmarks, ${headReport.dataset.bangs} bangs, ${headReport.dataset.usageKeys} usage keys (${headReport.dataset.usageBytesKb} kB)`,
-      `${headReport.environment.cpu} · ${headReport.environment.os} · dataset ${headReport.environment.datasetHash.slice(0, 12)}`,
-      `Runtime: Bun ${Bun.version} (JSC) · confirm V8/DOM wins with \`bun run bench:browser\``,
-    ],
-    summary: {
-      regressions: regCount,
-      improved: impCount,
-      total: scenarios.length,
-    },
-  };
 };
 
 // ---- Alternating A/B subprocess orchestrator (`--base <ref>`) ----
@@ -411,7 +291,7 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
         baseRuns.push(runOne(baseDir, `base:${baseRef}`));
       }
     }
-    const elapsedSec = ((performance.now() - started) / 1000).toFixed(2);
+    const elapsedMs = round2(performance.now() - started);
 
     const aggregateReports = (runs: BenchReport[]): BenchReport => {
       const first = runs[0]!;
@@ -457,47 +337,26 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
 
     const baseLabel = `${baseRef} (${baseSha})`;
     const headLabel = `WORKTREE (${headSha})`;
-    const visual = buildTier1Visual({
-      title: `Tier-1 Bun Bench A/B: ${baseRef} vs WORKTREE`,
-      subtitle: `${args.rounds * 2} alternating subprocesses (A, B, B, A) · ${args.runs} samples/run · ${elapsedSec}s`,
-      baseLabel,
-      headLabel,
-      baseReport: baseAgg,
-      headReport: headAgg,
+    const report = {
+      base: baseAgg,
+      head: headAgg,
       compared,
-    });
-
-    if (args.html) {
-      mkdirSync(dirname(args.html), { recursive: true });
-      await Bun.write(args.html, renderHtmlReport(visual));
-    }
-
+      elapsedMs,
+      rounds: args.rounds,
+    };
     if (args.save) {
       mkdirSync(dirname(args.save), { recursive: true });
-      await Bun.write(
-        args.save,
-        JSON.stringify(
-          { base: baseAgg, head: headAgg, compared, visual },
-          null,
-          2,
-        ) + "\n",
-      );
+      await Bun.write(args.save, JSON.stringify(report, null, 2) + "\n");
     }
 
     const regCount = compared.filter((r) => r.regression).length;
     const impCount = compared.filter((r) => r.improved).length;
 
     if (args.json) {
-      console.log(
-        JSON.stringify(
-          { base: baseAgg, head: headAgg, compared, visual },
-          null,
-          2,
-        ),
-      );
+      console.log(JSON.stringify(report, null, 2));
     } else {
       console.log(
-        `\nMitty Tier-1 Bench A/B: ${baseLabel} vs ${headLabel} · ${args.rounds * 2} alternating runs in ${elapsedSec}s\n`,
+        `\nMitty Tier-1 Bench A/B: ${baseLabel} vs ${headLabel} · ${args.rounds * 2} alternating runs in ${(elapsedMs / 1000).toFixed(2)}s\n`,
       );
       const rows = compared.map((r) => [
         r.name,
@@ -529,7 +388,6 @@ const runBaseComparison = async (args: CliArgs): Promise<number> => {
           `Bundles (.output/chrome-mv3): background.js ${headAgg.bundlesKb["background.js"]} kB · overlay.js ${headAgg.bundlesKb["overlay.js"]} kB · total ${headAgg.bundlesKb["total (kB)"]} kB`,
         );
       }
-      if (args.html) console.log(`Wrote HTML visual -> ${args.html}`);
       if (args.save) console.log(`Saved JSON -> ${args.save}`);
       console.log("");
     }
@@ -1253,6 +1111,7 @@ const main = async () => {
   const elapsedMs = round2(performance.now() - started);
 
   const report: BenchReport = {
+    elapsedMs,
     date: new Date().toISOString(),
     commit: gitCommit(),
     samples,
@@ -1309,29 +1168,14 @@ const main = async () => {
       );
   }
 
+  report.compared = compared;
   if (compared?.some((row) => row.invalid))
     throw new Error("Invalid baseline: missing timing samples.");
   if (compared && !compared.length)
     throw new Error("No matching baseline scenarios.");
-  report.visual = buildTier1Visual({
-    title: baseReport
-      ? `Tier-1 Bun Bench: ${baseReport.commit} vs ${report.commit}`
-      : `Tier-1 Bun Bench (${report.commit})`,
-    subtitle: `${selected.length} scenarios in ${(elapsedMs / 1000).toFixed(2)}s · n = ${args.runs}`,
-    baseLabel: baseReport ? `Base (${baseReport.commit})` : undefined,
-    headLabel: `Head (${report.commit})`,
-    baseReport,
-    headReport: report,
-    compared,
-  });
-
   if (args.save) {
     mkdirSync(dirname(args.save), { recursive: true });
     await Bun.write(args.save, JSON.stringify(report, null, 2) + "\n");
-  }
-  if (args.html) {
-    mkdirSync(dirname(args.html), { recursive: true });
-    await Bun.write(args.html, renderHtmlReport(report.visual));
   }
 
   const regCount = compared ? compared.filter((r) => r.regression).length : 0;
@@ -1403,7 +1247,6 @@ const main = async () => {
     );
   }
   if (args.save) console.log(`Saved baseline -> ${args.save}`);
-  if (args.html) console.log(`Wrote HTML visual -> ${args.html}`);
   console.log("");
 
   process.exit(regCount > 0 && !args.noFail ? 1 : 0);

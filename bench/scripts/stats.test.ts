@@ -6,7 +6,6 @@ import {
   verdict,
   type TimingTuple,
 } from "./stats";
-import { renderHtmlReport } from "./report";
 
 const base: TimingTuple = [10, 12, 16, 48];
 
@@ -28,24 +27,6 @@ test("a material slowdown with mixed pairs warrants investigation", () => {
   expect(compare([2])).toBe("INVESTIGATE");
   expect(compare([2, 3, -1])).toBe("INVESTIGATE");
   expect(compare([2, 3, 1])).toBe("REGRESS");
-});
-
-test("a p95 warning outside the slowest ten still appears in HTML", () => {
-  const rows = Array.from({ length: 10 }, (_, i) =>
-    compareTuples(String(i), base, base),
-  );
-  rows.push(compareTuples("fast", [1, 1, 1, 48], [1, 2, 2, 48]));
-  const html = renderHtmlReport({
-    tier: "tier2",
-    title: "Test",
-    subtitle: "",
-    baseLabel: "A",
-    headLabel: "B",
-    kpis: [],
-    scenarios: rows,
-    summary: { regressions: 0, improved: 0, total: 11 },
-  });
-  expect(html).toContain(">TAIL<");
 });
 
 test("browser comparisons distinguish repeated material changes from quick or noisy runs", () => {
