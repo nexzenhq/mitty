@@ -20,13 +20,38 @@ Mitty uses a two-tier benchmarking workflow to measure performance (perf):
      bun run bench:browser --base main --head WORKTREE               # quick A/B (2 sessions/variant)
      bun run bench:browser --base main --head HEAD --full            # full A/B (6 sessions/variant, n=48)
      bun run bench:browser --base main --html /tmp/browser.html      # A/B + dark-mode HTML visual report
-     bun run bench:browser --chrome-history --base main          # snapshot local Chrome Default history
+     bun run bench:browser --chrome-history --base main              # snapshot local Chrome Default history
      bun run bench:browser --seed /path/to/seed --out bench/out.json # use frozen real Chrome seed
      ```
    - Any saved Tier-1 or Tier-2 JSON report can also be converted to an HTML visual anytime via `bun bench/scripts/report.ts <report.json> [out.html]`.
    - Build-time instrumentation uses `MITTY_PERF=1` (`__MITTY_PERF__` in `wxt.config.ts`, stripped to 0 bytes in normal builds). Older commits without `__MITTY_PERF__` are automatically patched in their temporary copy.
 
 ---
+
+## Focused browser suites
+
+```sh
+bun run bench:browser --suite worker --base main --full
+bun run bench:browser --suite ui --base main --full
+```
+
+- **worker** measures 11 warm, unscoped queries directly in the service worker. Use it for search and ranking changes. Use `core` for scoped queries and cold restarts.
+- **ui** measures the last keystroke to rendered results for `newta`, `>set`, `gihub` and `github` at 35 and 5 ms per key, plus panel opening. It also measures typing and scrolling frames on a busy page unless you pass `--no-frames`.
+
+Both keep correctness checks and worker heap diagnostics. Omitting `--full` gives a quick advisory run. Add `--chrome-history` to use local Chrome history. Use `--suite all` for broader coverage including add-ons and usage writes.
+
+### Validation and limits
+
+On Ard-PC, we tested instrumented production builds of `9ccaf22` using a frozen real Chrome history snapshot within each suite. Each suite ran two identical-build controls (A/A) and one comparison with delays added only to B (A/B). Each run used six session pairs and targeted 48 samples per side per scenario. The delay injections were temporary and are absent from these commands.
+
+| Suite  | False regression or speedup verdicts across both controls | Detected 2, 5 or 10 ms delays | Detected 0.5 ms delays |
+| ------ | --------------------------------------------------------- | ----------------------------- | ---------------------- |
+| Worker | 0                                                         | 6 of 6                        | 0 of 2                 |
+| UI     | 0                                                         | 7 of 7                        | 0 of 2                 |
+
+These results apply to the tested queries on one machine. They do not establish a universal 2 ms detection limit. The 15% threshold also depends on baseline latency. UI delay targets were not independently timed. The intended 10 ms panel delay moved the measured median by 5.6 ms.
+
+Both UI controls flagged fast `>set` for investigation, and one panel-open sample failed. Worker controls also produced p95 warnings. Repeat noisy scenarios before attributing a change to code. Treat frame pacing and heap as diagnostics outside the latency verdicts.
 
 ## Reading current reports
 

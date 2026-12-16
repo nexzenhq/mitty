@@ -156,7 +156,8 @@ const loadPlaywright = (): PlaywrightModule => {
   }
 };
 
-type Suite = "core" | "addons" | "usage" | "all";
+const suites = ["core", "worker", "ui", "addons", "usage", "all"] as const;
+type Suite = (typeof suites)[number];
 
 interface CliArgs {
   base: string | null;
@@ -204,13 +205,14 @@ const parseArgs = (argv: string[]): CliArgs => {
       sessionsOverride = Math.max(1, Number(argv[++i]) || 2);
     } else if (a === "--samples" && argv[i + 1]) {
       samplesOverride = Math.max(1, Number(argv[++i]) || 6);
-    } else if (a === "--suite" && argv[i + 1]) {
-      const s = argv[++i]!;
-      if (s === "core" || s === "addons" || s === "usage" || s === "all") {
-        args.suite = s;
-      } else {
-        throw new Error(`Invalid --suite "${s}". Use: core|addons|usage|all`);
-      }
+    } else if (a === "--suite") {
+      const name = argv[++i];
+      const suite = suites.find((value) => value === name);
+      if (!suite)
+        throw new Error(
+          `Invalid --suite "${name ?? ""}". Use: ${suites.join("|")}`,
+        );
+      args.suite = suite;
     } else if (a === "--chrome-history") {
       const next = argv[i + 1];
       args.chromeHistory =
@@ -237,7 +239,7 @@ Options:
   --full               Full HARNESS.md mode: 6 sessions/variant, 8 samples/session (n=48)
   --sessions <n>       Sessions per variant (6+ required for timing verdicts)
   --samples <n>        Override samples per scenario per session
-  --suite <name>       core | addons | usage | all (default: core, or all with --full)
+  --suite <name>       ${suites.join(" | ")} (default: core, or all with --full)
   --chrome-history [dir] Snapshot local Chrome History only (default: Chrome Default profile)
   --seed <dir>         Use frozen Chrome seed folder (History + Bookmarks); synthetic if omitted
   --out <path>         Write full JSON report (includes \`visual\` payload) to path
@@ -613,6 +615,13 @@ const buildScenarioList = (suite: Suite): ScenarioDef[] => {
     { key: "local | #ff9d52", metric: "local", q: "#ff9d52", delayMs: 35 },
   ];
 
+  if (suite === "worker") return core.filter((sc) => sc.metric === "worker");
+  if (suite === "ui") {
+    return ["newta", ">set", "gihub", "github"].flatMap((q) => [
+      { key: `local | ${q}`, metric: "local", q, delayMs: 35 },
+      { key: `local_fast | ${q}`, metric: "local_fast", q, delayMs: 5 },
+    ]);
+  }
   if (suite === "addons") return addons;
   if (suite === "usage") return [];
   if (suite === "all") return [...core, ...addons];
@@ -956,7 +965,9 @@ const runSession = async (opts: {
     }
 
     // ---- Panel open (empty query -> focused + non-empty rows + 2 rAF) ----
-    if (args.suite === "core" || args.suite === "all") {
+    const measureUI =
+      args.suite === "core" || args.suite === "all" || args.suite === "ui";
+    if (measureUI) {
       await page.bringToFront();
       // Clear query so draft doesn't restore a non-empty query.
       const input = page.locator("mitty-panel >> input");
@@ -1045,7 +1056,7 @@ const runSession = async (opts: {
     // ---- Busy-canvas typing & scroll frames ----
     let typingFrames: FrameStats | undefined;
     let scrollFrames: (FrameStats & { moved: boolean }) | undefined;
-    if (args.frames && (args.suite === "core" || args.suite === "all")) {
+    if (args.frames && measureUI) {
       const busyPage = await ctx.newPage();
       await busyPage.route("https://mitty-perf.local/**", async (route) => {
         await route.fulfill({
