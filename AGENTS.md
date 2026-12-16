@@ -1,6 +1,6 @@
 # Mitty Search
 
-Mitty Search is a Raycast-style command palette and search bar for browsers (geared primarily towards Chrome), with !bangs, live Google suggestions, calculation, conversion and much more. You can think of Mitty as an open source "Raycast-like command palette" inside the browser.
+Mitty Search is an open-source, Raycast-style command palette and search bar for browsers (geared primarily towards Chrome) with !bangs, live Google suggestions, calculations, conversions etc. You can think of Mitty as an open source "Raycast-like command palette" inside the browser.
 
 ## What makes Mitty special?
 
@@ -43,9 +43,6 @@ The most common defect in this repo is a change that works on the path you teste
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including perf charts or captures).
 - UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub, never commit PR-only screenshots or assets.
 - When babysitting: call `watch_pull_request` and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
-
-## Plans and work artifacts
-
 - Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
 
 ## Where code lives
@@ -71,17 +68,12 @@ The most common defect in this repo is a change that works on the path you teste
 - Skip comments that restate the code. Write a short comment only for a Chrome quirk, timing constraint, or invariant the code cannot show.
 - Use `useEffect` in Preact pages only to sync with an external source like `window` events or `browser.commands`. Derive state in render, act in handlers, and justify any remaining effect with `// oxlint-disable-next-line mitty/no-unreasoned-state-sync -- <why>`.
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
-- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
-
-### Use bun as the package manager
-
-### General Coding Guidelines
-
-- Use early returns whenever possible to make the code more readable.
+- Use `bun` as the package manager.
+- Use early returns whenever possible to keep control flow flat.
 - Always use Tailwind classes in `options/` and `popup/`; keep `lib/palette/` on its inline stylesheet.
-- Use descriptive variable and function/const names. Also, event functions should be named with a "handle" prefix, like "handleClick" for `onClick` and "handleKeyDown" for `onKeyDown`.
-- Implement accessibility features on elements. For example, interactive elements should have `tabIndex={0}`, `aria-label`, `onClick`, and `onKeyDown` attributes where needed.
-- Use consts instead of functions, for example, `const toggle = () =>`.
+- Use descriptive names, with a `handle` prefix for event handlers (`handleClick`, `handleKeyDown`), and prefer `const` arrow functions (`const toggle = () =>`).
+- Implement accessibility features on elements. For example, interactive elements should have `tabIndex={0}`, `aria-label`, `onClick`, `onKeyDown` like attributes where needed (unless already handled by base ui).
+- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
 ## how to use reference github repo link
 
