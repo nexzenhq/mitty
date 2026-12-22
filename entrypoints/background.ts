@@ -4,6 +4,7 @@ import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
 import { newTabGate } from "@/lib/background/commands";
+import { handleNewTabCreated } from "@/lib/background/newTab";
 import { currencyRate, recordCurrency } from "@/lib/background/currency";
 import { loadDraft, saveDraft } from "@/lib/background/draft";
 import { registerHistory } from "@/lib/background/history";
@@ -46,32 +47,29 @@ export default defineBackground(() => {
         lastFocusedWindow: true,
       });
     }
-    if (tab && (await injectOverlay(tab))) return;
+    if (tab?.id != null && (await injectOverlay(tab.id))) return;
     openPopup(tab?.windowId);
   });
 
   // Zen-style "+": the blank tab Chrome creates is closed and the panel
   // opens over the tab you were on. Enter then opens the result in a new tab.
-  browser.tabs.onCreated.addListener(async (newTab) => {
-    const url = newTab.pendingUrl || newTab.url || "";
-    if (!url.startsWith("chrome://newtab")) return;
-    if (newTabGate.allowNext) {
-      newTabGate.allowNext = false;
-      return;
-    }
-
-    if (!(cachedSettings() ?? (await loadSettings())).openOnNewTab) return;
-
-    const siblings = await browser.tabs.query({ windowId: newTab.windowId });
-    const [prev] = siblings
-      .filter((t) => t.id !== newTab.id)
-      .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-    // New window, or previous page is chrome:// etc: keep Chrome's New Tab.
-    if (!prev?.id || newTab.id == null || !(await canInject(prev))) return;
-
-    await browser.tabs.update(prev.id, { active: true });
-    await browser.tabs.remove(newTab.id);
-    await openOverlay(prev);
+  browser.tabs.onCreated.addListener((newTab) => {
+    void handleNewTabCreated(newTab, {
+      consumeAllowNext: () => {
+        if (!newTabGate.allowNext) return false;
+        newTabGate.allowNext = false;
+        return true;
+      },
+      isEnabled: async () =>
+        (cachedSettings() ?? (await loadSettings())).openOnNewTab,
+      getWindow: (windowId) => browser.windows.get(windowId).catch(() => null),
+      queryTabs: (windowId) => browser.tabs.query({ windowId }),
+      canInject: (tabId) => canInjectForNewTab(tabId),
+      getTab: (tabId) => browser.tabs.get(tabId).catch(() => null),
+      openOverlay: (tabId) => openOverlay(tabId),
+      activateTab: (tabId) => browser.tabs.update(tabId, { active: true }),
+      removeTab: (tabId) => browser.tabs.remove(tabId),
+    });
   });
 
   browser.runtime.onMessage.addListener(
@@ -165,24 +163,24 @@ export default defineBackground(() => {
   );
 });
 
-const canInject = async (tab: Browser.tabs.Tab): Promise<boolean> => {
-  if (tab.id == null) return false;
+const canInjectForNewTab = async (tabId: number): Promise<boolean> => {
   try {
-    await browser.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => true,
+    const [res] = await browser.scripting.executeScript({
+      target: { tabId },
+      // Automated browsers (Playwright, Puppeteer, WebDriver) set
+      // navigator.webdriver; leave their new tabs untouched.
+      func: () => !navigator.webdriver,
     });
-    return true;
+    return res?.result === true;
   } catch {
     return false;
   }
 };
 
-const injectOverlay = async (tab: Browser.tabs.Tab): Promise<boolean> => {
-  if (tab.id == null) return false;
+const injectOverlay = async (tabId: number): Promise<boolean> => {
   try {
     await browser.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId },
       files: [OVERLAY],
     });
     return true;
@@ -193,17 +191,18 @@ const injectOverlay = async (tab: Browser.tabs.Tab): Promise<boolean> => {
 };
 
 // Open (never toggle) the panel in a tab.
-const openOverlay = async (tab: Browser.tabs.Tab) => {
-  if (tab.id == null) return;
+const openOverlay = async (tabId: number): Promise<boolean> => {
   try {
     const [res] = await browser.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId },
       func: () => {
         if (!window.__mittyPanel) return false;
         window.__mittyPanel.open();
         return true;
       },
     });
-    if (!res?.result) await injectOverlay(tab);
-  } catch {}
+    return res?.result ? true : injectOverlay(tabId);
+  } catch {
+    return false;
+  }
 };

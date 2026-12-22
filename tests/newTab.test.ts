@@ -1,0 +1,128 @@
+import { describe, expect, test } from "bun:test";
+import {
+  handleNewTabCreated,
+  type NewTabDeps,
+  type NewTabInfo,
+} from "@/lib/background/newTab";
+
+const makeTab = (overrides: Partial<NewTabInfo> = {}): NewTabInfo => ({
+  id: 2,
+  windowId: 10,
+  active: true,
+  groupId: -1,
+  pendingUrl: "chrome://newtab/",
+  lastAccessed: 2000,
+  ...overrides,
+});
+
+const prevTab: NewTabInfo = {
+  id: 1,
+  windowId: 10,
+  active: false,
+  groupId: -1,
+  url: "https://docs.google.com/presentation/d/123",
+  lastAccessed: 1000,
+};
+
+const makeHarness = (overrides: Partial<NewTabDeps> = {}) => {
+  const calls: string[] = [];
+  let currentTab: NewTabInfo | null = makeTab();
+  const deps: NewTabDeps = {
+    consumeAllowNext: () => false,
+    isEnabled: () => true,
+    getWindow: async () => ({ focused: true, type: "normal" }),
+    queryTabs: async () => [prevTab, currentTab!],
+    canInject: async () => true,
+    getTab: async () => currentTab,
+    openOverlay: async (tabId) => {
+      calls.push(`open:${tabId}`);
+      return true;
+    },
+    activateTab: async (tabId) => {
+      calls.push(`activate:${tabId}`);
+    },
+    removeTab: async (tabId) => {
+      calls.push(`remove:${tabId}`);
+    },
+    ...overrides,
+  };
+  return {
+    deps,
+    calls,
+    setCurrentTab: (tab: NewTabInfo | null) => {
+      currentTab = tab;
+    },
+  };
+};
+
+describe("handleNewTabCreated", () => {
+  test("replaces a user-initiated blank tab after mounting overlay on prev", async () => {
+    const { deps, calls } = makeHarness();
+    const intercepted = await handleNewTabCreated(makeTab(), deps);
+    expect(intercepted).toBe(true);
+    expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+  });
+
+  test("leaves background, opener-linked, grouped, and unfocused-window tabs alone", async () => {
+    for (const tab of [
+      makeTab({ active: false }),
+      makeTab({ openerTabId: 1 }),
+      makeTab({ groupId: 7 }),
+      makeTab({ pendingUrl: "https://derf.ardzero.com/applications" }),
+    ]) {
+      const { deps, calls } = makeHarness();
+      expect(await handleNewTabCreated(tab, deps)).toBe(false);
+      expect(calls).toEqual([]);
+    }
+
+    const unfocused = makeHarness({
+      getWindow: async () => ({ focused: false, type: "normal" }),
+    });
+    expect(await handleNewTabCreated(makeTab(), unfocused.deps)).toBe(false);
+    expect(unfocused.calls).toEqual([]);
+
+    const popup = makeHarness({
+      getWindow: async () => ({ focused: true, type: "popup" }),
+    });
+    expect(await handleNewTabCreated(makeTab(), popup.deps)).toBe(false);
+    expect(popup.calls).toEqual([]);
+  });
+
+  test("skips when webdriver/injection check rejects or allowNext is set", async () => {
+    const automated = makeHarness({ canInject: async () => false });
+    expect(await handleNewTabCreated(makeTab(), automated.deps)).toBe(false);
+    expect(automated.calls).toEqual([]);
+
+    const gated = makeHarness({ consumeAllowNext: () => true });
+    expect(await handleNewTabCreated(makeTab(), gated.deps)).toBe(false);
+    expect(gated.calls).toEqual([]);
+  });
+
+  test("does not close an extension-created blank tab that navigates or groups during injection", async () => {
+    const navigated = makeHarness();
+    navigated.deps.openOverlay = async (tabId) => {
+      navigated.calls.push(`open:${tabId}`);
+      navigated.setCurrentTab(
+        makeTab({ pendingUrl: "https://derf.ardzero.com/applications" }),
+      );
+      return true;
+    };
+    expect(await handleNewTabCreated(makeTab(), navigated.deps)).toBe(false);
+    expect(navigated.calls).toEqual(["open:1"]);
+
+    const grouped = makeHarness();
+    grouped.deps.openOverlay = async (tabId) => {
+      grouped.calls.push(`open:${tabId}`);
+      grouped.setCurrentTab(makeTab({ groupId: 9 }));
+      return true;
+    };
+    expect(await handleNewTabCreated(makeTab(), grouped.deps)).toBe(false);
+    expect(grouped.calls).toEqual(["open:1"]);
+  });
+
+  test("keeps the new tab open if opening the overlay fails", async () => {
+    const { deps, calls } = makeHarness({ openOverlay: async () => false });
+    expect(await handleNewTabCreated(makeTab(), deps)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+});
