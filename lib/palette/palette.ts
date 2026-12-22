@@ -928,6 +928,13 @@ export const startPalette = () => {
     e.preventDefault();
   };
 
+  const focusInput = () => {
+    if (!host) return;
+    // Pull focus out of embedded text-input iframes (e.g. Google Docs/Slides).
+    if (document.activeElement instanceof HTMLIFrameElement) window.focus();
+    input.focus();
+  };
+
   let sheet: CSSStyleSheet | undefined;
   function open() {
     if (host) return;
@@ -997,6 +1004,30 @@ export const startPalette = () => {
     for (const type of ["copy", "cut", "paste", "beforeinput"]) {
       window.addEventListener(type, handleEditingEvent, capture);
     }
+    // Keep focus inside the palette if the underlying page (e.g. Google
+    // Docs/Slides' hidden accessibility iframe) tries to reclaim it on tab
+    // activation. Allow focus to move freely to Chrome UI (e.g. Cmd+L).
+    const handleFocusIn = (e: FocusEvent) => {
+      if (
+        !document.hidden &&
+        e.target !== host &&
+        !host?.shadowRoot?.activeElement
+      ) {
+        focusInput();
+      }
+    };
+    const handleWindowBlur = () => {
+      if (
+        !document.hidden &&
+        document.activeElement instanceof HTMLIFrameElement
+      ) {
+        focusInput();
+      }
+    };
+    document.addEventListener("focusin", handleFocusIn, capture);
+    window.addEventListener("blur", handleWindowBlur, {
+      signal: editingEvents.signal,
+    });
     const handleStopPropagation = (e: Event) => e.stopPropagation();
     root.addEventListener("input", handleStopPropagation);
     root.addEventListener("keyup", handleStopPropagation);
@@ -1005,7 +1036,8 @@ export const startPalette = () => {
     // Mount on <html>, not <body>: a page that sets filter, opacity or mask
     // on body would otherwise stop the panel blurring the page.
     document.documentElement.append(host);
-    requestAnimationFrame(() => input.focus());
+    focusInput();
+    requestAnimationFrame(focusInput);
     refresh();
     restoreDraft(host);
   }
@@ -1067,9 +1099,11 @@ export const startPalette = () => {
   window.addEventListener("pagehide", handlePageHide);
 
   // Switching away from the tab dismisses the panel, like losing focus.
+  // When opened just before the tab becomes visible, focus once it activates.
   if (!IS_WINDOW) {
     const handleVisibilityChange = () => {
       if (document.hidden) close();
+      else if (host) focusInput();
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
   }
