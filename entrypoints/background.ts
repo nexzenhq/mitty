@@ -20,7 +20,7 @@ import { cachedSettings, loadSettings } from "@/lib/settings";
 import { weather } from "@/lib/background/weather";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
-import type { Context, Message } from "@/lib/types";
+import type { Context, Message, Opening } from "@/lib/types";
 
 // The overlay script, built from entrypoints/overlay.ts.
 const OVERLAY = "/overlay.js";
@@ -47,7 +47,7 @@ export default defineBackground(() => {
         lastFocusedWindow: true,
       });
     }
-    if (tab?.id != null && (await injectOverlay(tab.id))) return;
+    if (tab?.id != null && (await showOverlay(tab.id, "toggle"))) return;
     openPopup(tab?.windowId);
   });
 
@@ -66,7 +66,7 @@ export default defineBackground(() => {
       queryTabs: (windowId) => browser.tabs.query({ windowId }),
       canInject: (tabId) => canInjectForNewTab(tabId),
       getTab: (tabId) => browser.tabs.get(tabId).catch(() => null),
-      openOverlay: (tabId) => openOverlay(tabId),
+      openOverlay: (tabId) => showOverlay(tabId, "open"),
       activateTab: (tabId) => browser.tabs.update(tabId, { active: true }),
       removeTab: (tabId) => browser.tabs.remove(tabId),
     });
@@ -177,32 +177,40 @@ const canInjectForNewTab = async (tabId: number): Promise<boolean> => {
   }
 };
 
-const injectOverlay = async (tabId: number): Promise<boolean> => {
+const loadOpening = async (): Promise<Opening> => {
+  const [items, draft] = await Promise.all([
+    query("").catch(() => []),
+    loadDraft().catch(() => null),
+  ]);
+  return { items, draft };
+};
+
+// Hands the panel its first rows, so it opens complete in one frame. The
+// overlay script only runs the first time in a page; it picks up `opening`.
+const showOverlay = async (
+  tabId: number,
+  method: "open" | "toggle",
+): Promise<boolean> => {
   try {
-    await browser.scripting.executeScript({
-      target: { tabId },
-      files: [OVERLAY],
+    const target = { tabId };
+    const [res] = await browser.scripting.executeScript({
+      target,
+      args: [method, await loadOpening()],
+      func: (method: "open" | "toggle", opening: Opening) => {
+        if (window.__mittyPanel) {
+          window.__mittyPanel[method](opening);
+          return true;
+        }
+        window.__mittyOpening = opening;
+        return false;
+      },
     });
+    if (!res?.result) {
+      await browser.scripting.executeScript({ target, files: [OVERLAY] });
+    }
     return true;
   } catch {
     // chrome://, New Tab page, Web Store: fall back to a floating window.
-    return false;
-  }
-};
-
-// Open (never toggle) the panel in a tab.
-const openOverlay = async (tabId: number): Promise<boolean> => {
-  try {
-    const [res] = await browser.scripting.executeScript({
-      target: { tabId },
-      func: () => {
-        if (!window.__mittyPanel) return false;
-        window.__mittyPanel.open();
-        return true;
-      },
-    });
-    return res?.result ? true : injectOverlay(tabId);
-  } catch {
     return false;
   }
 };

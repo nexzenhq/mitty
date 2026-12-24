@@ -950,7 +950,7 @@ const runSession = async (opts: {
       }
     }
 
-    // ---- Panel open (empty query -> focused + non-empty rows + 2 rAF) ----
+    // ---- Shortcut pressed in the worker -> first painted frame with rows ----
     const measureUI =
       args.suite === "core" || args.suite === "all" || args.suite === "ui";
     if (measureUI) {
@@ -964,56 +964,62 @@ const runSession = async (opts: {
       for (let r = -1; r < args.samples; r++) {
         await page.keyboard.press("Escape");
         await sleep(100);
-        const ms = await control.evaluate(async (tabId: number) => {
-          const [out] = await chrome.scripting.executeScript({
-            target: { tabId },
-            func: () =>
-              new Promise<number | null>((resolve) => {
-                const panel = (
-                  window as unknown as {
-                    __mittyPanel?: { open(): void };
-                  }
-                ).__mittyPanel;
-                if (!panel) return resolve(null);
-                let settled = false;
-                const finish = (val: number | null) => {
-                  if (settled) return;
-                  settled = true;
-                  clearTimeout(hardTimer);
-                  resolve(val);
-                };
-                const t0 = performance.now();
-                const deadline = t0 + 300;
-                const hardTimer = setTimeout(() => finish(null), 350);
-                panel.open();
-                const poll = () => {
-                  if (settled) return;
-                  if (performance.now() > deadline) return finish(null);
-                  const host = document.querySelector("mitty-panel");
-                  const root = host?.shadowRoot;
-                  const inp = root?.querySelector("input");
-                  const rows =
-                    root?.querySelectorAll(".results > li").length ?? 0;
-                  const focused =
-                    document.activeElement === host &&
-                    root?.activeElement === inp;
-                  if (focused && rows > 0) {
-                    requestAnimationFrame(() =>
-                      requestAnimationFrame(() => {
-                        const elapsed = performance.now() - t0;
-                        finish(elapsed > 300 ? null : elapsed);
-                      }),
-                    );
-                    return;
-                  }
-                  requestAnimationFrame(poll);
-                };
-                requestAnimationFrame(poll);
-              }),
-          });
-          return out?.result ?? null;
+        // Resolves with the wall-clock end of the first frame that shows the
+        // focused input and rows.
+        const painted = page.evaluate(
+          () =>
+            new Promise<number | null>((resolve) => {
+              const timer = setTimeout(() => finish(null), 1000);
+              const finish = (end: number | null) => {
+                clearTimeout(timer);
+                observer.disconnect();
+                resolve(end);
+              };
+              const watch = {
+                childList: true,
+                subtree: true,
+                attributes: true,
+              };
+              let root: ShadowRoot | null | undefined;
+              // Observes instead of polling frames: a page that keeps
+              // painting hides an extra frame between the panel and its rows.
+              const observer = new MutationObserver(() => {
+                const host = document.querySelector("mitty-panel");
+                if (!root && host?.shadowRoot) {
+                  root = host.shadowRoot;
+                  observer.observe(root, watch);
+                }
+                const ready =
+                  document.activeElement === host &&
+                  root?.activeElement?.tagName === "INPUT" &&
+                  root.querySelector(".results > li");
+                if (!ready) return;
+                observer.disconnect();
+                requestAnimationFrame(() => {
+                  const { port1, port2 } = new MessageChannel();
+                  port1.onmessage = () =>
+                    finish(performance.timeOrigin + performance.now());
+                  port2.postMessage(null);
+                });
+              });
+              observer.observe(document.documentElement, { childList: true });
+            }),
+        );
+        const worker = ctx.serviceWorkers()[0] ?? sw;
+        const pressed = await worker.evaluate(async (tabId: number) => {
+          const tab = await chrome.tabs.get(tabId);
+          const at = performance.timeOrigin + performance.now();
+          // Fires our own listener, as Chrome does for the shortcut.
+          (
+            chrome.commands.onCommand as unknown as {
+              dispatch(command: string, tab: unknown): void;
+            }
+          ).dispatch("toggle-panel", tab);
+          return at;
         }, targetTabId);
-        if (r >= 0) record("open | (empty)", ms); // Discard the first reopen.
+        const end = await painted;
+        const ms = end == null ? null : end - pressed;
+        if (r >= 0) record("shortcut | reopen", ms); // Discard the first reopen.
         await sleep(100);
       }
     }

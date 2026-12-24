@@ -6,7 +6,7 @@ import { bangRows, searchBangs } from "./bangs";
 import { searchBookmarks } from "./bookmarks";
 import { calcHistoryRows } from "./calcHistory";
 import { findCommands } from "./commands";
-import { loadHistory, recentHistory, searchHistory } from "./history";
+import { recentHistory, searchHistory, warmHistory } from "./history";
 import { cachedSettings, loadSettings, type Settings } from "../settings";
 import { builderRows, operatorHints } from "./operators";
 import {
@@ -93,7 +93,7 @@ export async function query(raw: string): Promise<Item[]> {
   const tabs = rawTabs.filter((t) => t.url && !t.url.startsWith(self));
 
   if (!q) {
-    loadHistory(); // warm the index while the panel is open
+    warmHistory(); // for the first keystroke
     return withIcons(await emptyRows(tabs));
   }
 

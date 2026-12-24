@@ -1,7 +1,7 @@
 // In-memory copy of browser history, so typing doesn't hit
 // browser.history.search on every keystroke (~200ms each on 18k URLs).
 //
-// Loading starts when the worker boots. A snapshot in storage.session
+// Loading starts just after the worker boots. A snapshot in storage.session
 // survives the worker being stopped, so waking up only fetches visits since
 // the snapshot. Without one, the most recent entries load first so search
 // works right away, and the rest fill in behind them.
@@ -27,6 +27,13 @@ const HISTORY_MAX = 50000;
 const HISTORY_FIRST = 2000; // first, fast chunk when there's no snapshot
 const HISTORY_TOP = 300;
 const SAVE_DELAY = 2000;
+// A snapshot of 18k entries blocks the worker for ~15ms. Visits can wait,
+// since waking up fetches whatever the last snapshot missed. Must stay under
+// the 30s after which Chrome stops an idle worker.
+const VISIT_SAVE_DELAY = 20_000;
+// Indexing 18k entries blocks the worker for ~40ms, so a shortcut that woke
+// it gets to open the palette first.
+const WARM_DELAY = 30;
 // storage.session holds 10MB. A JSON string costs at most 2 bytes per char.
 const SNAPSHOT_CHARS = 4_000_000;
 
@@ -36,7 +43,10 @@ let historyLoad: Promise<void> | null = null;
 let historyGen = 0; // bumped when history is deleted before the index loads
 // Deletions seen during fillHistory().
 let fillRemoved: { all: boolean; urls: Set<string> } | null = null;
+// Resolves once a snapshot is indexed, or right away without one.
+let snapshotLoad: Promise<void> = Promise.resolve();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveAt = 0;
 // URLs whose deleteUrl() is still running: kept out of every result, even
 // ones from a snapshot or index that finishes loading meanwhile.
 const deleting = new Set<string>();
@@ -105,8 +115,14 @@ async function saveHistory() {
   }
 }
 
-function saveHistorySoon() {
-  if (saveTimer === null) saveTimer = setTimeout(saveHistory, SAVE_DELAY);
+function saveHistorySoon(delay = SAVE_DELAY) {
+  const at = Date.now() + delay;
+  if (saveTimer !== null) {
+    if (saveAt <= at) return;
+    clearTimeout(saveTimer);
+  }
+  saveAt = at;
+  saveTimer = setTimeout(saveHistory, delay);
 }
 
 function dropSnapshot() {
@@ -137,7 +153,7 @@ async function readSnapshot() {
 
 // Index to search with as soon as possible: the snapshot plus visits since,
 // or else just the most recent entries.
-async function quickIndex() {
+async function quickIndex(onNoSnapshot: () => void) {
   const snap = await readSnapshot();
   if (snap) {
     const index = new Map(snap.rows.map((r) => [r[0], fromRow(r)]));
@@ -148,6 +164,7 @@ async function quickIndex() {
     }
     return { index, complete: snap.complete, dirty: fresh.length > 0 };
   }
+  onNoSnapshot();
   const recent = await fetchHistory(0, HISTORY_FIRST);
   return {
     index: new Map(recent.map((h) => [h.url ?? "", historyEntry(h)])),
@@ -184,9 +201,12 @@ async function fillHistory() {
 }
 
 export function loadHistory(): Promise<void> {
-  historyLoad ??= (async () => {
+  if (historyLoad) return historyLoad;
+  const snapshot = Promise.withResolvers<void>();
+  snapshotLoad = snapshot.promise;
+  historyLoad = (async () => {
     const gen = historyGen;
-    const { index, complete, dirty } = await quickIndex();
+    const { index, complete, dirty } = await quickIndex(snapshot.resolve);
     if (gen !== historyGen) {
       // History was deleted mid-load: this copy may be stale, retry later.
       historyLoad = null;
@@ -195,13 +215,21 @@ export function loadHistory(): Promise<void> {
     deleting.forEach((u) => index.delete(u));
     historyIndex = index;
     historyComplete = complete;
-    if (!complete) await fillHistory();
-    if (dirty || !complete) saveHistorySoon();
-  })().catch(() => {
-    historyLoad = null;
-  });
+    snapshot.resolve();
+    if (!complete) {
+      await fillHistory();
+      saveHistorySoon();
+    } else if (dirty) saveHistorySoon(VISIT_SAVE_DELAY);
+  })()
+    .catch(() => {
+      historyLoad = null;
+    })
+    .finally(snapshot.resolve);
   return historyLoad;
 }
+
+/** Load the index soon, once anything the worker woke up for is handled. */
+export const warmHistory = () => setTimeout(loadHistory, WARM_DELAY);
 
 // Best-matching entries (text match + frecency), at most HISTORY_TOP.
 export async function searchHistory(
@@ -209,8 +237,12 @@ export async function searchHistory(
   words: string[],
 ): Promise<HistoryEntry[]> {
   if (!historyIndex) {
-    // Still loading: answer this one the slow way.
+    // A snapshot is ready sooner than the slow way below would answer.
     loadHistory();
+    await snapshotLoad;
+  }
+  if (!historyIndex) {
+    // No snapshot, so the index is still loading from scratch.
     const items = await browser.history.search({
       text: q,
       maxResults: 100,
@@ -276,7 +308,7 @@ export function registerHistory() {
   browser.history.onVisited.addListener((h) => {
     if (!historyIndex || !h.url) return;
     historyIndex.set(h.url, historyEntry(h, historyIndex.get(h.url)));
-    saveHistorySoon();
+    saveHistorySoon(VISIT_SAVE_DELAY);
   });
 
   browser.history.onVisitRemoved.addListener(({ allHistory, urls = [] }) => {
@@ -301,10 +333,8 @@ export function registerHistory() {
     if (!e || !change.title || e.title === change.title) return;
     e.title = change.title;
     e.f = textFields(change.title, e.url);
-    saveHistorySoon();
+    saveHistorySoon(VISIT_SAVE_DELAY);
   });
 
-  // Start now: the worker usually wakes (on a visit, a tab event) well
-  // before the panel opens.
-  loadHistory();
+  warmHistory();
 }

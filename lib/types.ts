@@ -108,6 +108,13 @@ export interface Draft {
   range: [start: number, end: number];
 }
 
+/** What the worker hands the palette so its first frame is complete. */
+export interface Opening {
+  /** Rows for the empty query. */
+  items: Item[];
+  draft: Draft | null;
+}
+
 export interface CurrencyRate {
   to: string;
   rate: number;

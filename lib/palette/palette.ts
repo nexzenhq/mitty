@@ -9,6 +9,7 @@ import type {
   Item,
   Kind,
   Message,
+  Opening,
   Scope,
   Weather,
 } from "../types";
@@ -53,7 +54,12 @@ import CSS from "./style.css?inline";
 
 declare global {
   interface Window {
-    __mittyPanel?: { open(): void; toggle(): void };
+    __mittyPanel?: {
+      open(opening?: Opening): void;
+      toggle(opening?: Opening): void;
+    };
+    /** Left by the worker for the overlay script's first run in a page. */
+    __mittyOpening?: Opening;
   }
 }
 
@@ -117,18 +123,20 @@ function send(msg: Message): Promise<unknown> {
 
 /** Toggles the palette, creating it on the first call in this page. */
 export const startPalette = () => {
+  const firstOpening = window.__mittyOpening;
+  window.__mittyOpening = undefined;
   if (window.__mittyPanel) {
-    window.__mittyPanel.toggle();
+    window.__mittyPanel.toggle(firstOpening);
     return;
   }
 
   const IS_WINDOW = location.pathname.endsWith("/panel.html");
 
-  // Defaults until storage answers; the first results are redrawn then.
+  // Defaults until storage answers; results for typed text are redrawn then.
   let settings: Settings = DEFAULTS;
   loadSettings().then((s) => {
     settings = s;
-    if (host) refresh();
+    if (host && input.value) refresh();
   });
   onSettingsChange((s, changed) => {
     settings = s;
@@ -936,7 +944,7 @@ export const startPalette = () => {
   };
 
   let sheet: CSSStyleSheet | undefined;
-  function open() {
+  function open(opening?: Opening) {
     if (host) return;
     prevFocus = document.activeElement;
     host = el("mitty-panel" as "div");
@@ -1038,23 +1046,36 @@ export const startPalette = () => {
     document.documentElement.append(host);
     focusInput();
     requestAnimationFrame(focusInput);
+    if (opening) {
+      if (restoreDraft(opening.draft)) return;
+      seq++; // drop a query still running from before the last close
+      items = opening.items;
+      render();
+      return;
+    }
+    // The fallback window, which asks for its own rows.
     refresh();
-    restoreDraft(host);
+    loadDraft(host);
   }
 
   // Reopen as it was left after a recent close, like Raycast: same query,
   // text selection, view and selected row. Cmd+Esc starts fresh.
-  async function restoreDraft(opened: HTMLElement) {
+  async function loadDraft(opened: HTMLElement) {
     const draft = await send({ type: "draft" }).catch(() => null);
     // Anything typed before the reply wins.
-    if (!draft?.q && !draft?.scope) return;
     if (host !== opened || input.value || scope) return;
+    restoreDraft(draft);
+  }
+
+  function restoreDraft(draft: Draft | null) {
+    if (!draft?.q && !draft?.scope) return false;
     setScope(draft.scope, draft.q);
     // Set after setScope() resets them, before its refresh() renders:
     // refresh() keeps the selection when the query matches lastQuery.
     lastQuery = draft.q;
     sel = draft.sel;
     input.setSelectionRange(...draft.range);
+    return true;
   }
 
   function close({ silent = false } = {}) {
@@ -1108,6 +1129,9 @@ export const startPalette = () => {
     document.addEventListener("visibilitychange", handleVisibilityChange);
   }
 
-  window.__mittyPanel = { open, toggle: () => (host ? close() : open()) };
-  open();
+  window.__mittyPanel = {
+    open,
+    toggle: (opening) => (host ? close() : open(opening)),
+  };
+  open(firstOpening);
 };
