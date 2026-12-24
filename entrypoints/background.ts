@@ -190,12 +190,13 @@ const canInjectForNewTab = async (tabId: number): Promise<boolean> => {
 };
 
 const loadOpening = async (tabId: number): Promise<Opening> => {
-  const [items, draft, zoom] = await Promise.all([
+  const [items, draft, zoom, settings] = await Promise.all([
     query("").catch(() => []),
     loadDraft().catch(() => null),
     browser.tabs.getZoom(tabId).catch(() => 1),
+    loadSettings(),
   ]);
-  return { items, draft, zoom };
+  return { items, draft, zoom, settings };
 };
 
 // Hands the panel its first rows, so it opens complete in one frame. The

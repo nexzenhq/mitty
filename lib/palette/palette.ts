@@ -49,6 +49,7 @@ import {
   type Settings,
 } from "../settings";
 import { keyMatches } from "./keys";
+import { applyLook } from "./look";
 import { openActionMenu, type ActionMenu } from "./menu";
 import CSS from "./style.css?inline";
 
@@ -138,10 +139,12 @@ export const startPalette = () => {
   let settings: Settings = DEFAULTS;
   loadSettings().then((s) => {
     settings = s;
+    refreshLook();
     if (host && input.value) refresh();
   });
   onSettingsChange((s, changed) => {
     settings = s;
+    refreshLook();
     if (
       host &&
       changed.some((key) =>
@@ -161,6 +164,7 @@ export const startPalette = () => {
   let list!: HTMLUListElement;
   let foot!: HTMLDivElement;
   let panel!: HTMLDivElement;
+  let scrim: HTMLDivElement | undefined;
   let chip!: HTMLButtonElement;
 
   let items: Item[] = [];
@@ -953,19 +957,28 @@ export const startPalette = () => {
     host.style.setProperty("--pz", String(zoom));
   };
 
+  const refreshLook = () => {
+    if (scrim) applyLook(scrim, settings);
+  };
+
   let sheet: CSSStyleSheet | undefined;
   function open(opening?: Opening) {
     if (host) return;
     prevFocus = document.activeElement;
     host = el("mitty-panel" as "div");
-    if (opening) setZoom(opening.zoom);
+    if (opening) {
+      // executeScript args drop null-valued keys (e.g. panelOpacity).
+      settings = { ...DEFAULTS, ...opening.settings };
+      setZoom(opening.zoom);
+    }
     const root = host.attachShadow({ mode: "open" });
     if (!sheet) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(CSS);
     }
     root.adoptedStyleSheets = [sheet];
-    const scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
+    scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
+    refreshLook();
     panel = el("div", "panel");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Command palette");

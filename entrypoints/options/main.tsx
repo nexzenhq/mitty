@@ -1,11 +1,17 @@
 import { browser } from "wxt/browser";
 import { useEffect, useState } from "preact/hooks";
 import { Brand, mountSettings, Row } from "@/components/settings";
+import { AppearancePreview } from "./appearance-preview";
 import { TimeAliases } from "./time-aliases";
-import { SettingRow } from "./setting-row";
-import { PAGES } from "@/components/pages";
+import { SelectSetting, SettingRow } from "./setting-row";
+import { PAGES, theme } from "@/components/pages";
 import { Button, Card, Switch, Title, cn } from "@/components/ui";
-import { DEFAULTS, saveSetting } from "@/lib/settings";
+import {
+  APPEARANCE_KEYS,
+  DEFAULTS,
+  resetSettings,
+  saveSetting,
+} from "@/lib/settings";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 browser.runtime.getPlatformInfo().then(({ os }) => {
@@ -54,6 +60,17 @@ const General = () => {
   );
 };
 
+const ResetAppearance = () => {
+  const handleReset = () => void resetSettings(APPEARANCE_KEYS);
+  return (
+    <Row label="Reset appearance" desc="Back to Mitty's built-in look.">
+      <Button className="bg-transparent" onClick={handleReset}>
+        Reset all
+      </Button>
+    </Row>
+  );
+};
+
 mountSettings(({ settings }) => {
   const [hash, setHash] = useState(location.hash);
   // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- subscribe to window hashchange for settings page routing
@@ -78,7 +95,7 @@ mountSettings(({ settings }) => {
         >
           {PAGES.map(({ id, Icon, title, addon }, i) => (
             <div key={id}>
-              {i === 1 && (
+              {addon && !PAGES[i - 1]?.addon && (
                 <h2 className="mb-1 hidden px-1 py-1.5 text-cream/50 min-[720px]:block">
                   Add-ons
                 </h2>
@@ -110,6 +127,15 @@ mountSettings(({ settings }) => {
                 {page.desc}
               </p>
             </div>
+            {page.id === "appearance" && (
+              <div className="self-end">
+                <SelectSetting
+                  field={theme}
+                  value={settings.theme}
+                  disabled={false}
+                />
+              </div>
+            )}
             {addon && (
               <Switch
                 aria-label={page.title}
@@ -127,8 +153,13 @@ mountSettings(({ settings }) => {
               to see weather results.
             </p>
           )}
+          {page.id === "appearance" && (
+            <AppearancePreview settings={settings} />
+          )}
+          {/* Two columns whenever a column fits a row of swatches (228px),
+              else one; rows span both unless they opt into a single column. */}
           {page.fields.length > 0 && (
-            <Card>
+            <Card className="grid grid-cols-[repeat(auto-fit,minmax(max(228px,calc((100%_-_24px)/2)),1fr))] gap-x-6 *:col-span-full">
               {page.fields.map((field) => (
                 <SettingRow
                   key={field.key}
@@ -137,7 +168,8 @@ mountSettings(({ settings }) => {
                   disabled={field.key !== "calcHistory" && off}
                 />
               ))}
-              {!addon && <General />}
+              {page.id === "general" && <General />}
+              {page.id === "appearance" && <ResetAppearance />}
             </Card>
           )}
           {page.id === "calculator" && (

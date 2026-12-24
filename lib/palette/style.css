@@ -9,16 +9,34 @@
 }
 
 .scrim {
-  /* Tokens follow the OS theme: light-dark(light, dark). */
-  color-scheme: light dark;
-  --bg: light-dark(rgba(250, 250, 250, 0.66), rgba(18, 18, 20, 0.78));
+  /* Tokens are light-dark(light, dark); dark by default. The Appearance
+     settings can force color-scheme: light and set --tint, --alpha, --blur and
+     --accent (with .accent); unset, each falls back to the built-in look.
+     The --alpha fallbacks mirror THEME_OPACITY in lib/settings.ts. */
+  color-scheme: dark;
+  --bg: light-dark(
+    color-mix(in srgb, var(--tint, #fafafa) var(--alpha, 66%), transparent),
+    color-mix(in srgb, var(--tint, #121214) var(--alpha, 78%), transparent)
+  );
   --fg: light-dark(#1a1a1a, #f2f2f2);
   --muted: light-dark(#6b6b6b, #a3a3a3);
   --line: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
   --hover: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.09));
   --hover-soft: light-dark(rgba(0, 0, 0, 0.025), rgba(255, 255, 255, 0.045));
   --chip: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.12));
-  --menu: light-dark(rgba(244, 244, 246, 0.86), rgba(34, 34, 38, 0.72));
+  --menu: light-dark(
+    color-mix(in srgb, var(--tint, #f4f4f6) 86%, transparent),
+    color-mix(in srgb, var(--tint, #222226) 72%, transparent)
+  );
+  --row-hover: var(--hover-soft);
+  --caret: var(--fg);
+  /* Mitty orange, tinted so it reads as an accent in both themes. */
+  --chip-bg: light-dark(rgba(255, 157, 82, 0.2), rgba(255, 157, 82, 0.18));
+  --chip-bg-hover: light-dark(
+    rgba(255, 157, 82, 0.3),
+    rgba(255, 157, 82, 0.28)
+  );
+  --chip-fg: light-dark(#b8560f, #ffb273);
   --kbd-line: light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.32));
   --pill-fg: light-dark(rgba(0, 0, 0, 0.62), rgba(255, 255, 255, 0.78));
   position: fixed;
@@ -42,6 +60,18 @@
     padding-top: 0;
     background: transparent;
   }
+
+  &.accent {
+    --hover: color-mix(in srgb, var(--accent) 26%, transparent);
+    --row-hover: color-mix(in srgb, var(--accent) 12%, transparent);
+    --caret: var(--accent);
+    --chip-bg: color-mix(in srgb, var(--accent) 20%, transparent);
+    --chip-bg-hover: color-mix(in srgb, var(--accent) 30%, transparent);
+    --chip-fg: light-dark(
+      color-mix(in oklab, var(--accent) 70%, black),
+      color-mix(in oklab, var(--accent) 55%, white)
+    );
+  }
 }
 
 .panel {
@@ -52,8 +82,8 @@
   color: var(--fg);
   /* Prefixed first: a prefixed line after the standard one makes the CSS
      minifier drop the standard property, which Chrome needs. */
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
-  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--blur, 40px)) saturate(180%);
+  backdrop-filter: blur(var(--blur, 40px)) saturate(180%);
   border: 1px solid var(--line);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
@@ -67,7 +97,8 @@
     width: 100vw;
     height: 100vh;
     border: none;
-    background: #1e1e20;
+    /* Opaque: nothing sits behind the fallback window to blur. */
+    background: light-dark(var(--tint, #f6f6f7), var(--tint, #1e1e20));
     border-radius: 0;
   }
 }
@@ -97,9 +128,8 @@
   flex: none;
   padding: 4px 10px;
   border-radius: 8px;
-  /* Mitty orange, tinted so it reads as an accent in both themes. */
-  background: light-dark(rgba(255, 157, 82, 0.2), rgba(255, 157, 82, 0.18));
-  color: light-dark(#b8560f, #ffb273);
+  background: var(--chip-bg);
+  color: var(--chip-fg);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -117,7 +147,7 @@
   }
 
   &:hover {
-    background: light-dark(rgba(255, 157, 82, 0.3), rgba(255, 157, 82, 0.28));
+    background: var(--chip-bg-hover);
   }
 }
 
@@ -188,7 +218,7 @@ input {
   flex: 1;
   font-size: 21px;
   color: var(--fg);
-  caret-color: var(--fg);
+  caret-color: var(--caret);
 
   &::placeholder {
     color: var(--muted);
@@ -234,7 +264,7 @@ ul.results {
 
   /* Hover is a softer highlight; it never moves the selection (Raycast). */
   li:hover:not(.on) {
-    background: var(--hover-soft);
+    background: var(--row-hover);
   }
 }
 
@@ -464,8 +494,8 @@ kbd {
   color: var(--fg);
   /* Prefixed first: a prefixed line after the standard one makes the CSS
      minifier drop the standard property, which Chrome needs. */
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
-  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--blur, 40px)) saturate(180%);
+  backdrop-filter: blur(var(--blur, 40px)) saturate(180%);
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow:

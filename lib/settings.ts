@@ -26,9 +26,35 @@ export const DEFAULTS = {
   /** Pixels in 1 rem or em. */
   remBase: 16,
   weatherUnit: "auto" as "auto" | "c" | "f",
+
+  // Appearance. "" and null keep the built-in look for the theme.
+  theme: "dark" as "light" | "dark",
+  /** Panel background, as #rrggbb. */
+  panelColor: "",
+  /** Selected row and scope chip, as #rrggbb. */
+  accentColor: "",
+  /** Panel background opacity in percent. */
+  panelOpacity: null as number | null,
+  /** Backdrop blur in pixels. */
+  panelBlur: 40,
 };
 
 export type Settings = typeof DEFAULTS;
+
+export const APPEARANCE_KEYS = [
+  "theme",
+  "panelColor",
+  "accentColor",
+  "panelOpacity",
+  "panelBlur",
+] as const satisfies (keyof Settings)[];
+
+/** Built-in background opacity per theme; mirrors --bg in style.css. */
+export const THEME_OPACITY = { light: 66, dark: 78 };
+
+/** Restores settings to their defaults by dropping them from storage. */
+export const resetSettings = (keys: readonly (keyof Settings)[]) =>
+  browser.storage.sync.remove([...keys]);
 
 let cache: Promise<Settings> | undefined;
 let current: Settings | undefined;

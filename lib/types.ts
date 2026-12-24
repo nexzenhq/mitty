@@ -1,5 +1,7 @@
 // Shapes shared by the background worker and the palette UI.
 
+import type { Settings } from "./settings";
+
 export type Kind =
   | "tab"
   | "bookmark"
@@ -115,6 +117,8 @@ export interface Opening {
   draft: Draft | null;
   /** The tab's page zoom; the palette undoes it to keep a fixed size. */
   zoom: number;
+  /** So the first frame already has the user's look and options. */
+  settings: Settings;
 }
 
 export interface CurrencyRate {

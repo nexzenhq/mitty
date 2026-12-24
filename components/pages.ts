@@ -2,6 +2,7 @@ import { SettingsIcon } from "@solar-icons/react/bold-duotone/settings";
 import { CalculatorIcon } from "@solar-icons/react/bold-duotone/calculator";
 import { CloudSun2Icon } from "@solar-icons/react/bold-duotone/cloud-sun-2";
 import { DangerSquareIcon } from "@solar-icons/react/bold-duotone/danger-square";
+import { PaintRollerIcon } from "@solar-icons/react/bold-duotone/paint-roller";
 import type { Settings } from "@/lib/settings";
 
 type Key = keyof Settings;
@@ -30,6 +31,30 @@ export type Field =
       label: string;
       desc?: string;
       options: [Settings["timeFormat"], string][];
+    }
+  | {
+      type: "select";
+      key: "theme";
+      label: string;
+      desc?: string;
+      options: [Settings["theme"], string][];
+    }
+  | {
+      type: "color";
+      key: "panelColor" | "accentColor";
+      label: string;
+      desc?: string;
+      /** [#rrggbb, name] swatches; the built-in look comes first. */
+      presets: [string, string][];
+    }
+  | {
+      type: "range";
+      key: "panelOpacity" | "panelBlur";
+      label: string;
+      desc?: string;
+      min: number;
+      max: number;
+      unit: string;
     };
 
 interface Page {
@@ -56,6 +81,16 @@ export const suggestions = {
   label: "Google suggestions",
   desc: "Show live suggestions as you type.",
 } as const;
+/** Shown in the Appearance page header, beside the title. */
+export const theme = {
+  type: "select",
+  key: "theme",
+  label: "Theme",
+  options: [
+    ["light", "Light"],
+    ["dark", "Dark"],
+  ],
+} satisfies Field;
 export const PAGES: Page[] = [
   {
     id: "general",
@@ -70,6 +105,60 @@ export const PAGES: Page[] = [
         key: "searchBuilder",
         label: "Google Search Builder",
         desc: "Type “search help” to explore operators, time filters and more.",
+      },
+    ],
+  },
+  {
+    id: "appearance",
+    title: "Appearance",
+    desc: "Change the palette's theme, colors and glass.",
+    Icon: PaintRollerIcon,
+    fields: [
+      {
+        type: "color",
+        key: "panelColor",
+        label: "Background color",
+        presets: [
+          ["#0b0b0d", "Black"],
+          ["#1e293b", "Slate"],
+          ["#1e1b4b", "Indigo"],
+          ["#3b0764", "Plum"],
+          ["#052e16", "Forest"],
+          ["#431407", "Ember"],
+          ["#f5f0e6", "Cream"],
+        ],
+      },
+      {
+        type: "color",
+        key: "accentColor",
+        label: "Accent color",
+        presets: [
+          ["#ff9d52", "Orange"],
+          ["#3b82f6", "Blue"],
+          ["#8b5cf6", "Violet"],
+          ["#ec4899", "Pink"],
+          ["#22c55e", "Green"],
+          ["#eab308", "Yellow"],
+          ["#ef4444", "Red"],
+        ],
+      },
+      {
+        type: "range",
+        key: "panelOpacity",
+        label: "Background opacity",
+        desc: "Lower lets more of the page show through.",
+        min: 0,
+        max: 100,
+        unit: "%",
+      },
+      {
+        type: "range",
+        key: "panelBlur",
+        label: "Blur",
+        desc: "How much the page behind is blurred. 0 is clear glass.",
+        min: 0,
+        max: 80,
+        unit: "px",
       },
     ],
   },

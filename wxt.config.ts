@@ -11,6 +11,9 @@ export default defineConfig({
       __MITTY_PERF__: JSON.stringify(process.env.MITTY_PERF === "1"),
     },
     plugins: [tailwindcss()],
+    // Older targets make the CSS minifier swap light-dark() for a polyfill
+    // that only follows the OS theme, so the Theme setting couldn't force one.
+    build: { cssTarget: "chrome123" },
     resolve: {
       alias: {
         "react-dom": "preact/compat",
