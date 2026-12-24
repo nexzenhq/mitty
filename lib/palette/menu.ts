@@ -42,9 +42,12 @@ export const openActionMenu = (opts: {
   // Mount beside the panel, not inside it: a blurred element nested in
   // another blurred element only blurs its parent, not the page.
   panel.parentNode?.append(box);
+  // Rects are in page pixels; the box is laid out in the palette's own
+  // (zoom-compensated) pixels.
   const r = panel.getBoundingClientRect();
-  box.style.left = `${r.right - 300 - 10}px`;
-  box.style.bottom = `${window.innerHeight - r.bottom + 58}px`;
+  const z = panel.currentCSSZoom;
+  box.style.left = `${r.right / z - 300 - 10}px`;
+  box.style.bottom = `${(window.innerHeight - r.bottom) / z + 58}px`;
   // Keep the menu inside the panel, even when there are few results.
   box.style.maxHeight = `${Math.max(panel.clientHeight - 58, 180)}px`;
 

@@ -57,6 +57,8 @@ declare global {
     __mittyPanel?: {
       open(opening?: Opening): void;
       toggle(opening?: Opening): void;
+      /** Called by the worker when the tab's zoom changes while open. */
+      setZoom(zoom: number): void;
     };
     /** Left by the worker for the overlay script's first run in a page. */
     __mittyOpening?: Opening;
@@ -943,11 +945,20 @@ export const startPalette = () => {
     input.focus();
   };
 
+  // Undo the page's zoom so the palette keeps one size on every site.
+  // CSS zoom scales vh/vw too, so style.css multiplies them back by --pz.
+  const setZoom = (zoom: number) => {
+    if (!host) return;
+    host.style.zoom = String(1 / zoom);
+    host.style.setProperty("--pz", String(zoom));
+  };
+
   let sheet: CSSStyleSheet | undefined;
   function open(opening?: Opening) {
     if (host) return;
     prevFocus = document.activeElement;
     host = el("mitty-panel" as "div");
+    if (opening) setZoom(opening.zoom);
     const root = host.attachShadow({ mode: "open" });
     if (!sheet) {
       sheet = new CSSStyleSheet();
@@ -1132,6 +1143,7 @@ export const startPalette = () => {
   window.__mittyPanel = {
     open,
     toggle: (opening) => (host ? close() : open(opening)),
+    setZoom,
   };
   open(firstOpening);
 };

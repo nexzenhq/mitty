@@ -113,6 +113,8 @@ export interface Opening {
   /** Rows for the empty query. */
   items: Item[];
   draft: Draft | null;
+  /** The tab's page zoom; the palette undoes it to keep a fixed size. */
+  zoom: number;
 }
 
 export interface CurrencyRate {

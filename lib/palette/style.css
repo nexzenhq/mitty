@@ -1,5 +1,6 @@
 /* Palette styles, injected into the shadow root. The fallback window adds
-   .window to .scrim. */
+   .window to .scrim. In pages, the host's zoom undoes the page zoom, which
+   also shrinks vh/vw, so in-page viewport units are multiplied by --pz. */
 :host {
   all: initial;
 }
@@ -26,7 +27,7 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 18vh;
+  padding-top: calc(18vh * var(--pz, 1));
   background: rgba(0, 0, 0, 0.08);
   font:
     15px/1.3 -apple-system,
@@ -45,8 +46,8 @@
 
 .panel {
   position: relative;
-  width: min(800px, calc(100vw - 32px));
-  height: min(586px, 76vh);
+  width: min(800px, calc(100vw * var(--pz, 1) - 32px));
+  height: min(586px, calc(76vh * var(--pz, 1)));
   background: var(--bg);
   color: var(--fg);
   /* Prefixed first: a prefixed line after the standard one makes the CSS
@@ -664,7 +665,7 @@ li[data-kind="calc"] {
   .card.conversion {
     .expr,
     .answer:not(.status) {
-      font-size: clamp(18px, 3.5vw, 26px);
+      font-size: clamp(18px, calc(3.5vw * var(--pz, 1)), 26px);
       white-space: normal;
       overflow-wrap: anywhere;
       text-align: center;

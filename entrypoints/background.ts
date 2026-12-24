@@ -51,6 +51,18 @@ export default defineBackground(() => {
     openPopup(tab?.windowId);
   });
 
+  // Keep an open palette the same size while the page zooms. Fails quietly
+  // on tabs Mitty can't script; those never have a palette open.
+  browser.tabs.onZoomChange.addListener(({ tabId, newZoomFactor }) => {
+    browser.scripting
+      .executeScript({
+        target: { tabId },
+        args: [newZoomFactor],
+        func: (zoom: number) => window.__mittyPanel?.setZoom(zoom),
+      })
+      .catch(() => {});
+  });
+
   // Zen-style "+": the blank tab Chrome creates is closed and the panel
   // opens over the tab you were on. Enter then opens the result in a new tab.
   browser.tabs.onCreated.addListener((newTab) => {
@@ -177,12 +189,13 @@ const canInjectForNewTab = async (tabId: number): Promise<boolean> => {
   }
 };
 
-const loadOpening = async (): Promise<Opening> => {
-  const [items, draft] = await Promise.all([
+const loadOpening = async (tabId: number): Promise<Opening> => {
+  const [items, draft, zoom] = await Promise.all([
     query("").catch(() => []),
     loadDraft().catch(() => null),
+    browser.tabs.getZoom(tabId).catch(() => 1),
   ]);
-  return { items, draft };
+  return { items, draft, zoom };
 };
 
 // Hands the panel its first rows, so it opens complete in one frame. The
@@ -195,7 +208,7 @@ const showOverlay = async (
     const target = { tabId };
     const [res] = await browser.scripting.executeScript({
       target,
-      args: [method, await loadOpening()],
+      args: [method, await loadOpening(tabId)],
       func: (method: "open" | "toggle", opening: Opening) => {
         if (window.__mittyPanel) {
           window.__mittyPanel[method](opening);
