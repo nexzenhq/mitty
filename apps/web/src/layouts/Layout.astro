@@ -1,0 +1,52 @@
+---
+import "lenis/dist/lenis.css";
+import "@/styles/global.css";
+import "@/styles/custom.css";
+import { Font } from "astro:assets";
+import Footer from "@/components/Footer.astro";
+import Metadata from "@/components/Metadata.astro";
+import Nav from "@/components/Nav.astro";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <Font cssVariable="--font-sora" preload />
+    <Font cssVariable="--font-bricolage" preload />
+    <Metadata />
+    <!-- Hides reveal targets only when scripts run, so the page still shows without JS. -->
+    <script is:inline>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body>
+    <Nav />
+    <main>
+      <slot />
+    </main>
+    <Footer />
+  </body>
+</html>
+
+<script>
+  import Lenis from "lenis";
+  import { animate, inView, stagger } from "motion";
+
+  // Smooth wheel and same-page link scrolling. Touch and reduced motion stay native.
+  new Lenis({ autoRaf: true, anchors: true });
+
+  const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (isStill) document.documentElement.classList.remove("js");
+  else {
+    // Fades each group's `data-reveal` children up, one after another.
+    inView("[data-reveal-group]", (group) => {
+      animate(
+        group.querySelectorAll("[data-reveal]"),
+        { opacity: [0, 1], y: [16, 0], filter: ["blur(6px)", "blur(0px)"] },
+        { duration: 0.7, delay: stagger(0.08), ease: [0.22, 1, 0.36, 1] },
+      );
+    });
+  }
+</script>

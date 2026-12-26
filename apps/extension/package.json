@@ -1,0 +1,42 @@
+{
+  "name": "@mitty/extension",
+  "version": "1.7.0",
+  "private": true,
+  "description": "Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.",
+  "homepage": "https://github.com/ardzero/mitty",
+  "bugs": "https://github.com/ardzero/mitty/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ardzero/mitty.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "check": "bun check --no-script",
+    "test": "bun test tests/",
+    "size": "bun scripts/check-size.ts",
+    "bench": "bun bench/scripts/bench.ts",
+    "bench:browser": "bun bench/scripts/browser.ts",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fontsource/lexend": "^5.3.1",
+    "@solar-icons/react": "^2.8.0",
+    "clsx": "^2.1.1",
+    "preact": "^11.3.0",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "^1.4.5",
+    "flag-icons": "^7.8.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "wxt": "^0.21.5"
+  }
+}

@@ -1,50 +1,30 @@
 {
-  "name": "mitty-search",
-  "version": "1.7.0",
+  "name": "@mitty/monorepo",
   "private": true,
-  "description": "Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.",
-  "homepage": "https://github.com/ardzero/mitty",
-  "bugs": "https://github.com/ardzero/mitty/issues",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/ardzero/mitty.git"
-  },
+  "workspaces": [
+    "apps/*"
+  ],
   "type": "module",
   "scripts": {
-    "dev": "wxt",
-    "build": "wxt build",
-    "zip": "wxt zip",
-    "check": "bun check --no-script",
+    "dev": "bun run --cwd apps/extension dev",
+    "dev:web": "bun run --cwd apps/web dev",
+    "build": "bun run --filter './apps/*' build",
+    "zip": "bun run --cwd apps/extension zip",
+    "size": "bun run --cwd apps/extension size",
+    "bench": "bun run --cwd apps/extension bench",
+    "bench:browser": "bun run --cwd apps/extension bench:browser",
+    "check": "bun run --filter './apps/*' check",
+    "test": "bun run --filter './apps/*' test",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "bun test tests/",
-    "size": "bun scripts/check-size.ts",
-    "verify": "bun run check && bun run lint && bun run format:check && bun run test",
-    "bench": "bun bench/scripts/bench.ts",
-    "bench:browser": "bun bench/scripts/browser.ts",
-    "postinstall": "wxt prepare"
-  },
-  "dependencies": {
-    "@base-ui/react": "^1.9.0",
-    "@fontsource/lexend": "^5.3.1",
-    "@solar-icons/react": "^2.8.0",
-    "clsx": "^2.1.1",
-    "preact": "^11.3.0",
-    "tailwind-merge": "^3.7.3"
+    "verify": "bun run check && bun run lint && bun run format:check && bun run test"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/bun": "^1.4.5",
-    "flag-icons": "^7.8.0",
     "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1",
-    "wxt": "^0.21.5"
+    "oxlint": "^1.98.0"
   },
   "engines": {
     "node": ">=22"

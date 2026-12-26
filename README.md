@@ -1,11 +1,11 @@
-# <img width="32" height="32" alt="" src="assets/mitty.svg" /> Mitty Search
+# <img width="32" height="32" alt="" src="apps/extension/src/assets/mitty.svg" /> Mitty Search
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
 
 ## Install
 
 - **Chrome Web Store:** coming soon.
-- **From source:** see [Development](#development), then load `.output/chrome-mv3` unpacked.
+- **From source:** see [Development](#development), then load `apps/extension/.output/chrome-mv3` unpacked.
 
 Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "History Search" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
 
@@ -36,7 +36,7 @@ Type math or a conversion in plain language and the answer card appears above th
 - Money per unit: `8 dollars/hour in gbp`
 
 - In Settings → Calculator → Custom time abbreviations, map a shortcut like `home` to `Dhaka`. Try `time in home` or `3pm home to London`. Shortcuts sync with your extension settings and only apply to time queries.
-- City shortcuts work on either side of a conversion, e.g. `3pm us to dhk` or `3pm del to syd`. Use `dhk` or `dac` for Dhaka, `dub` for Dublin, and `dxb` for Dubai. See the [city code list](lib/palette/city-codes.ts).
+- City shortcuts work on either side of a conversion, e.g. `3pm us to dhk` or `3pm del to syd`. Use `dhk` or `dac` for Dhaka, `dub` for Dublin, and `dxb` for Dubai. See the [city code list](apps/extension/src/lib/palette/city-codes.ts).
 - Time zones: `time in tokyo`, `5pm ldn in sf`, `9am est to ist`, `2pm + 10h 24m bd to uk`. Add or subtract time before or after the destination, as in `3pm + 2h to lis + 1h`. Country codes work in either position. `us` uses New York and `in` uses India. Existing shortcuts take priority, so use `pt` for Pacific Time and `prt` or `Portugal` for Lisbon. For a typo like `2:30pm to philadelpia`, click the suggested correction or press Enter on the suggestion to apply it. If local matching fails, the palette checks existing Google suggestions for a matching place when suggestions are enabled.
 - Dates: `days until 25 dec`, `35 days ago`, `monday in 3 weeks`, `next friday`, `145 mins to timespan`
 - Crypto: `5 btc in gbp`, `0.5 eth to usd`
@@ -73,33 +73,41 @@ Close Mitty and reopen it within 90 seconds, in any tab, and your last query com
 
 ## Development
 
-Built with [WXT](https://wxt.dev) and TypeScript. Requires Node 22+ and Bun.
+A Bun workspace with two apps. Requires Node 22+ and Bun. Run commands from the repo root.
+
+| App                                | What it is                                      |
+| ---------------------------------- | ----------------------------------------------- |
+| [`apps/extension`](apps/extension) | The Chrome extension ([WXT](https://wxt.dev))   |
+| [`apps/web`](apps/web)             | The landing page ([Astro](https://astro.build)) |
 
 ```sh
 bun install
 bun run dev        # opens Chrome with the extension loaded and hot reload
-bun run build      # production build in .output/chrome-mv3
-bun run zip        # store-ready zip in .output/
+bun run dev:web    # runs the landing page locally
+bun run build      # production builds of both apps
+bun run zip        # store-ready zip in apps/extension/.output/
 bun run verify     # type check, lint, format check and tests
 bun run format     # oxfmt
 ```
 
-To load a build by hand, open `chrome://extensions`, enable Developer mode, click "Load unpacked" and pick `.output/chrome-mv3`.
+To load a build by hand, open `chrome://extensions`, enable Developer mode, click "Load unpacked" and pick `apps/extension/.output/chrome-mv3`.
 
 ## Layout
 
-| Path                        | What it is                                                              |
-| --------------------------- | ----------------------------------------------------------------------- |
-| `entrypoints/background.ts` | Service worker: shortcut, new tab takeover, message routing             |
-| `entrypoints/overlay.ts`    | Unlisted script injected into the active tab to show the palette        |
-| `entrypoints/panel/`        | Fallback popup window for pages that block injection (`chrome://` etc.) |
-| `entrypoints/options/`      | Settings window with add-on switches and calculator options             |
-| `entrypoints/popup/`        | Toolbar quick settings                                                  |
-| `components/`               | Shared Preact settings UI, Base UI controls and Tailwind theme          |
-| `lib/background/`           | Search, ranking, history index, bangs, commands, actions                |
-| `lib/palette/`              | Palette UI (shadow DOM), styles, keyboard shortcuts                     |
-| `lib/types.ts`              | Result items and the message protocol shared by both sides              |
-| `wxt.config.ts`             | Manifest (permissions, commands); version comes from `package.json`     |
+Paths are inside `apps/extension`.
+
+| Path                            | What it is                                                              |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `src/entrypoints/background.ts` | Service worker: shortcut, new tab takeover, message routing             |
+| `src/entrypoints/overlay.ts`    | Unlisted script injected into the active tab to show the palette        |
+| `src/entrypoints/panel/`        | Fallback popup window for pages that block injection (`chrome://` etc.) |
+| `src/entrypoints/options/`      | Settings window with add-on switches and calculator options             |
+| `src/entrypoints/popup/`        | Toolbar quick settings                                                  |
+| `src/components/`               | Shared Preact settings UI, Base UI controls and Tailwind theme          |
+| `src/lib/background/`           | Search, ranking, history index, bangs, commands, actions                |
+| `src/lib/palette/`              | Palette UI (shadow DOM), styles, keyboard shortcuts                     |
+| `src/lib/types.ts`              | Result items and the message protocol shared by both sides              |
+| `wxt.config.ts`                 | Manifest (permissions, commands); version comes from `package.json`     |
 
 ## Privacy
 
