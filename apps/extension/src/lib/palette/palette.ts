@@ -164,7 +164,7 @@ export const startPalette = () => {
   let list!: HTMLUListElement;
   let foot!: HTMLDivElement;
   let panel!: HTMLDivElement;
-  let scrim: HTMLDivElement | undefined;
+  let scrim: HTMLDialogElement | undefined;
   let chip!: HTMLButtonElement;
 
   let items: Item[] = [];
@@ -652,7 +652,8 @@ export const startPalette = () => {
     const ta = el("textarea");
     ta.value = text;
     ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
-    document.documentElement.append(ta);
+    // Inside the palette: while it is open, the rest of the page is inert.
+    (scrim ?? document.documentElement).append(ta);
     ta.select();
     document.execCommand("copy");
     ta.remove();
@@ -946,7 +947,24 @@ export const startPalette = () => {
     if (!host) return;
     // Pull focus out of embedded text-input iframes (e.g. Google Docs/Slides).
     if (document.activeElement instanceof HTMLIFrameElement) window.focus();
-    input.focus();
+    const field = menu?.input ?? input;
+    field.focus();
+    // Focus is refused while a newer page dialog makes the palette inert.
+    if (host.shadowRoot?.activeElement === field) return;
+    raise();
+    field.focus();
+  };
+
+  // Page dialogs, popovers and fullscreen elements sit in the browser's top
+  // layer, above any z-index, and a modal one blocks everything outside it.
+  // Only a newer modal dialog beats that, so the palette is one.
+  const raise = () => {
+    if (!scrim) return;
+    scrim.close();
+    // Inert for the call, so showModal() leaves focus to focusInput().
+    scrim.inert = true;
+    scrim.showModal();
+    scrim.inert = false;
   };
 
   // Undo the page's zoom so the palette keeps one size on every site.
@@ -977,11 +995,12 @@ export const startPalette = () => {
       sheet.replaceSync(CSS);
     }
     root.adoptedStyleSheets = [sheet];
-    scrim = el("div", IS_WINDOW ? "scrim window" : "scrim");
+    scrim = el("dialog", IS_WINDOW ? "scrim window" : "scrim");
+    scrim.setAttribute("aria-label", "Command palette");
+    // Escape goes through handleKeyDown, never the browser's own close.
+    scrim.setAttribute("closedby", "none");
     refreshLook();
     panel = el("div", "panel");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Command palette");
     const bar = el("div", "bar");
     bar.innerHTML = MITTY_SVG;
     input = el("input");
@@ -1057,6 +1076,14 @@ export const startPalette = () => {
       }
     };
     document.addEventListener("focusin", handleFocusIn, capture);
+    // A dialog or popover the page opens later lands above the palette.
+    const handleToggle = ({ target }: Event) => {
+      if (!(target instanceof Element)) return;
+      if (!target.matches(":modal, :popover-open")) return;
+      raise();
+      focusInput();
+    };
+    document.addEventListener("toggle", handleToggle, capture);
     window.addEventListener("blur", handleWindowBlur, {
       signal: editingEvents.signal,
     });
@@ -1068,6 +1095,7 @@ export const startPalette = () => {
     // Mount on <html>, not <body>: a page that sets filter, opacity or mask
     // on body would otherwise stop the panel blurring the page.
     document.documentElement.append(host);
+    raise();
     focusInput();
     requestAnimationFrame(focusInput);
     if (opening) {

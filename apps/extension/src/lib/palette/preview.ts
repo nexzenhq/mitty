@@ -11,7 +11,7 @@ import CSS from "./style.css?inline";
 // the preview draws it on a fixed 1280px-wide canvas, below the settings
 // page's popups, and lets clicks through.
 const FRAME_CSS = `
-.scrim { position: absolute; z-index: auto; padding-top: 96px; pointer-events: none; }
+.scrim { position: absolute; padding-top: 96px; pointer-events: none; }
 .panel { width: 800px; height: 420px; }
 `;
 

@@ -41,11 +41,19 @@
   --pill-fg: light-dark(rgba(0, 0, 0, 0.62), rgba(255, 255, 255, 0.78));
   position: fixed;
   inset: 0;
-  z-index: 2147483647;
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: calc(18vh * var(--pz, 1));
+  /* Undo the browser's <dialog> box. */
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  outline: none;
+  overflow: visible;
+  padding: calc(18vh * var(--pz, 1)) 0 0;
   background: rgba(0, 0, 0, 0.08);
   font:
     15px/1.3 -apple-system,
@@ -55,6 +63,10 @@
     sans-serif;
   /* No opacity animation here: it would make the scrim a backdrop root,
      so the panel inside could only blur the scrim, not the page. */
+
+  &::backdrop {
+    display: none;
+  }
 
   &.window {
     padding-top: 0;
