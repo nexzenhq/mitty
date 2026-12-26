@@ -396,12 +396,17 @@ const prepareBuild = (
     );
   }
 
-  return {
-    id,
-    label: ref,
-    commit: gitCommit(ref),
-    extDir: join(copyDir, ".output/chrome-mv3"),
-  };
+  // The harness scripts its test pages without a click, which needs the
+  // all-sites access that Mitty itself only asks for as an optional permission.
+  const extDir = join(copyDir, ".output/chrome-mv3");
+  const manifestPath = join(extDir, "manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({ ...manifest, host_permissions: ["<all_urls>"] }),
+  );
+
+  return { id, label: ref, commit: gitCommit(ref), extDir };
 };
 
 const CLEAN_HTML = `<!doctype html><html><head><title>Mitty Perf Page</title>
