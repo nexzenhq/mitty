@@ -122,9 +122,9 @@ import { examples, install, REPO } from "@/lib/data/siteData";
   const stopDemo = () => demo.removeAttribute("data-active");
 
   // The demo says when it has loaded; repeat a click that came before that.
-  window.addEventListener("message", ({ source }) => {
-    if (source === frame.contentWindow && demo.hasAttribute("data-active"))
-      startDemo(lastQuery);
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== frame.contentWindow || data !== "ready") return;
+    if (demo.hasAttribute("data-active")) startDemo(lastQuery);
   });
 
   demo

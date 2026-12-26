@@ -1,9 +1,24 @@
-import { describe, expect, test } from "bun:test";
-import {
-  handleNewTabCreated,
-  type NewTabDeps,
-  type NewTabInfo,
-} from "@/lib/background/newTab";
+import { describe, expect, mock, test } from "bun:test";
+import type { NewTabDeps, NewTabInfo } from "@/lib/background/newTab";
+
+let local: Record<string, unknown> = {};
+let sync: Record<string, unknown> = {};
+let removals = 0;
+mock.module("wxt/browser", () => ({
+  browser: {
+    storage: {
+      local: {
+        get: async () => local,
+        set: async (items: object) => Object.assign(local, items),
+      },
+      sync: { get: async () => sync },
+    },
+    permissions: { remove: async () => ++removals },
+  },
+}));
+
+const { handleNewTabCreated, migrateNewTabSetting } =
+  await import("@/lib/background/newTab");
 
 const makeTab = (overrides: Partial<NewTabInfo> = {}): NewTabInfo => ({
   id: 2,
@@ -124,5 +139,29 @@ describe("handleNewTabCreated", () => {
     const { deps, calls } = makeHarness({ openOverlay: async () => false });
     expect(await handleNewTabCreated(makeTab(), deps)).toBe(false);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("migrateNewTabSetting", () => {
+  const run = async (
+    stored: Record<string, unknown>,
+    ...reasons: ("install" | "update")[]
+  ) => {
+    local = {};
+    sync = stored;
+    removals = 0;
+    for (const reason of reasons) await migrateNewTabSetting(reason);
+    return removals;
+  };
+
+  test("gives up all-sites access once if the old setting was off", async () => {
+    expect(await run({ openOnNewTab: false }, "update", "update")).toBe(1);
+    // Other synced devices still have to read it when they update.
+    expect(sync).toEqual({ openOnNewTab: false });
+  });
+
+  test("keeps access that was on, or granted after a fresh install", async () => {
+    expect(await run({}, "update")).toBe(0);
+    expect(await run({ openOnNewTab: false }, "install", "update")).toBe(0);
   });
 });

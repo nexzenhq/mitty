@@ -39,14 +39,20 @@ export interface NewTabDeps {
 }
 
 /**
- * "Open on new tab" used to be a stored setting on top of all-sites access that
+ * "Open on new tab" used to be a synced setting on top of all-sites access that
  * every install had. Chrome keeps that access across the update, so hand it
- * back for anyone who had the setting off. The old key goes first, because
- * giving up access reloads the extension.
+ * back for anyone who had the setting off. Synced devices update at different
+ * times, so the old key stays and each device marks itself done. It does that
+ * first, because giving up access reloads the extension.
  */
-export const migrateNewTabSetting = async () => {
+export const migrateNewTabSetting = async (
+  reason: `${Browser.runtime.OnInstalledReason}`,
+) => {
+  const { newTabMigrated } = await browser.storage.local.get("newTabMigrated");
+  if (newTabMigrated) return;
+  await browser.storage.local.set({ newTabMigrated: true });
+  if (reason === "install") return;
   const { openOnNewTab } = await browser.storage.sync.get("openOnNewTab");
-  await browser.storage.sync.remove("openOnNewTab");
   if (openOnNewTab === false) await browser.permissions.remove(NEW_TAB_ACCESS);
 };
 

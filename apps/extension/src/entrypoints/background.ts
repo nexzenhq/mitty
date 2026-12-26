@@ -42,7 +42,7 @@ export default defineBackground(() => {
   void loadSettings();
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
-    if (reason === "update") migrateNewTabSetting().catch(() => {});
+    migrateNewTabSetting(reason).catch(() => {});
   });
 
   // Chrome drops the required hosts along with the all-sites access covering
