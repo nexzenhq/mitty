@@ -7,7 +7,8 @@
 // no opener, no immediate navigation/grouping) is indistinguishable from Cmd+T
 // without extra permissions like "debugger".
 
-import type { Browser } from "wxt/browser";
+import { browser, type Browser } from "wxt/browser";
+import { NEW_TAB_ACCESS } from "../settings";
 
 const TAB_GROUP_ID_NONE = -1;
 
@@ -36,6 +37,18 @@ export interface NewTabDeps {
   activateTab: (tabId: number) => Promise<unknown>;
   removeTab: (tabId: number) => Promise<unknown>;
 }
+
+/**
+ * "Open on new tab" used to be a stored setting on top of all-sites access that
+ * every install had. Chrome keeps that access across the update, so hand it
+ * back for anyone who had the setting off. The old key goes first, because
+ * giving up access reloads the extension.
+ */
+export const migrateNewTabSetting = async () => {
+  const { openOnNewTab } = await browser.storage.sync.get("openOnNewTab");
+  await browser.storage.sync.remove("openOnNewTab");
+  if (openOnNewTab === false) await browser.permissions.remove(NEW_TAB_ACCESS);
+};
 
 /** True when a tab is pointing at Chrome's blank New Tab page. */
 export const isBlankNewTabUrl = (

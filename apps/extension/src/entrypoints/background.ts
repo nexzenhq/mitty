@@ -4,7 +4,10 @@ import { act } from "@/lib/background/actions";
 import { registerBangs } from "@/lib/background/bangs";
 import { registerBookmarks } from "@/lib/background/bookmarks";
 import { newTabGate } from "@/lib/background/commands";
-import { handleNewTabCreated } from "@/lib/background/newTab";
+import {
+  handleNewTabCreated,
+  migrateNewTabSetting,
+} from "@/lib/background/newTab";
 import { currencyRate, recordCurrency } from "@/lib/background/currency";
 import { loadDraft, saveDraft } from "@/lib/background/draft";
 import { registerHistory } from "@/lib/background/history";
@@ -37,6 +40,18 @@ export default defineBackground(() => {
   registerBookmarks();
   registerPopup();
   void loadSettings();
+
+  browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === "update") migrateNewTabSetting().catch(() => {});
+  });
+
+  // Chrome drops the required hosts along with the all-sites access covering
+  // them, which breaks suggestions and bangs. Asking for them again would show
+  // a prompt; a reload brings them back quietly.
+  browser.permissions.onRemoved.addListener(({ origins }) => {
+    if (origins?.some((origin) => NEW_TAB_ACCESS.origins.includes(origin)))
+      browser.runtime.reload();
+  });
 
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (command !== "toggle-panel") return;

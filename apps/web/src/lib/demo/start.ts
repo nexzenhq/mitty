@@ -125,3 +125,5 @@ await browser.storage.local.set({
   bangsFetchedAt: Date.now(),
 });
 await open();
+// Clicks from before this point were lost, so the parent page repeats them.
+if (parent !== window) parent.postMessage("ready", location.origin);

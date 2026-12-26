@@ -90,12 +90,12 @@ Screenshot ideas: palette over a page, calculator card, bangs view, settings win
 
 **Data usage** (judgment call; over-disclosing is safe, under-disclosing gets rejections):
 
-| Category        | Check? | Why                                                 |
-| --------------- | ------ | --------------------------------------------------- |
-| Web history     | yes    | Read locally for search. Never transmitted.         |
-| User activity   | yes    | Typed queries go to Google when suggestions are on. |
-| Location        | yes    | Place names typed for weather go to Open-Meteo.     |
-| Everything else | no     |                                                     |
+| Category        | Check? | Why                                                                                            |
+| --------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| Web history     | yes    | Read locally for search. Never transmitted.                                                    |
+| User activity   | yes    | Typed queries go to Google when suggestions are on.                                            |
+| Location        | yes    | Place names typed for weather, or the time zone's city for a bare "weather", go to Open-Meteo. |
+| Everything else | no     |                                                                                                |
 
 Certify all three: not sold, not used for unrelated purposes, not used for credit or lending.
 

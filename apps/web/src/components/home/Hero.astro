@@ -110,13 +110,22 @@ import { examples, install, REPO } from "@/lib/data/siteData";
   const demo = document.querySelector<HTMLElement>("[data-demo]")!;
   const frame = demo.querySelector("iframe")!;
 
+  let lastQuery = "";
+
   /** Hands the demo the keyboard, typing `query` into it if there is one. */
   const startDemo = (query = "") => {
+    lastQuery = query;
     demo.toggleAttribute("data-active", true);
     frame.focus({ preventScroll: true });
     frame.contentWindow?.postMessage(query, location.origin);
   };
   const stopDemo = () => demo.removeAttribute("data-active");
+
+  // The demo says when it has loaded; repeat a click that came before that.
+  window.addEventListener("message", ({ source }) => {
+    if (source === frame.contentWindow && demo.hasAttribute("data-active"))
+      startDemo(lastQuery);
+  });
 
   demo
     .querySelector("[data-demo-start]")!
