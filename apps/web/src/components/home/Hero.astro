@@ -1,0 +1,167 @@
+---
+import Icon from "@/components/Icon.astro";
+import { examples, install, REPO } from "@/lib/data/siteData";
+---
+
+<section class="hero relative flex flex-col overflow-clip" data-reveal-group>
+  <div
+    class="hero-glow pointer-events-none absolute inset-0 -z-10"
+    aria-hidden="true"
+  ></div>
+
+  <div class="hero-copy mx-auto flex flex-col items-center px-4 text-center">
+    <h1 data-reveal class="leading-[1.02] tracking-[-0.025em] text-balance">
+      One box <span class="whitespace-nowrap">for everything.</span>
+    </h1>
+    <p
+      data-reveal
+      class="mt-5 max-w-[39rem] text-[15px] leading-relaxed text-balance text-white/85 md:text-base"
+    >
+      Mitty is an open source command palette for Chrome. Press{" "}
+      <kbd class="rounded-md border border-white/25 bg-black/20 px-1.5 py-0.5 font-sans text-[0.85em] whitespace-nowrap">
+        Ctrl Shift K
+      </kbd>{" "}
+      on any page to find a tab, run a !bang or work out a sum.
+    </p>
+    <div data-reveal class="mt-7 flex flex-wrap justify-center gap-2.5">
+      <a
+        href={install.href}
+        class="flex h-11 items-center rounded-full bg-white px-5 text-sm font-medium text-black shadow-[0_8px_30px_-6px] shadow-black/40 transition-transform hover:scale-[1.03] active:scale-100"
+      >
+        {install.label}
+      </a>
+      <a
+        href={REPO}
+        class="flex h-11 items-center gap-2 rounded-full border border-white/20 bg-black/15 px-5 text-sm font-medium shadow-[inset_0_1px_0_0] shadow-white/15 backdrop-blur-md transition-colors hover:bg-black/25"
+      >
+        <Icon name="github" className="size-4" />
+        Star on GitHub
+        <Icon name="star" className="size-4 text-[#ffd166]" />
+      </a>
+    </div>
+  </div>
+
+  <div class="relative mt-10 px-2 md:px-4">
+    <div
+      data-reveal
+      class="hero-frame relative mx-auto max-w-[1120px] rounded-[24px] border border-white/25 bg-white/10 p-2 backdrop-blur-xl"
+    >
+      <div
+        data-demo
+        class="demo-window group relative overflow-clip rounded-[16px] bg-stone-950"
+      >
+        <iframe
+          src="/demo"
+          title="Live Mitty demo with a sample browser"
+          tabindex="-1"
+          class="absolute top-0 left-0 origin-top-left border-0"
+        ></iframe>
+        {/* Covers the demo until it's clicked, so scrolling past never gets caught in it. */}
+        <button
+          data-demo-start
+          type="button"
+          class="absolute inset-0 flex items-end justify-center pb-4 group-data-active:hidden md:pb-6"
+        >
+          <span class="rounded-full bg-white px-4 py-2 text-xs font-medium text-black shadow-lg shadow-black/40 md:text-sm">
+            Click to try it live
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-strip pointer-events-none sticky bottom-0 z-20">
+    <ul
+      aria-label="Example searches"
+      class="absolute inset-x-0 bottom-5 mx-auto flex max-w-5xl items-center justify-center gap-2 px-4 md:bottom-6 md:gap-3"
+    >
+      {examples.map((query) => (
+        <li class="max-md:nth-[n+4]:hidden">
+          <button
+            type="button"
+            data-demo-query={query}
+            class="pointer-events-auto rounded-full border border-white/20 bg-black/40 px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors hover:bg-black/70 md:px-4 md:py-2 md:text-sm"
+          >
+            {query}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<div
+  class="hero-blur pointer-events-none fixed inset-x-0 bottom-0 z-10"
+  aria-hidden="true"
+  data-hero-blur
+>
+  {[2, 5, 12, 24].map((radius, index) => (
+    <div
+      class="absolute inset-0"
+      style={{
+        backdropFilter: `blur(${radius}px)`,
+        maskImage: `linear-gradient(transparent ${index * 16}%, black ${index * 16 + 32}%)`,
+      }}
+    />
+  ))}
+</div>
+
+<script>
+  const demo = document.querySelector<HTMLElement>("[data-demo]")!;
+  const frame = demo.querySelector("iframe")!;
+
+  let lastQuery = "";
+
+  /** Hands the demo the keyboard, typing `query` into it if there is one. */
+  const startDemo = (query = "") => {
+    lastQuery = query;
+    demo.toggleAttribute("data-active", true);
+    frame.focus({ preventScroll: true });
+    frame.contentWindow?.postMessage(query, location.origin);
+  };
+  const stopDemo = () => demo.removeAttribute("data-active");
+
+  // The demo says when it has loaded; repeat a click that came before that.
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== frame.contentWindow || data !== "ready") return;
+    if (demo.hasAttribute("data-active")) startDemo(lastQuery);
+  });
+
+  demo
+    .querySelector("[data-demo-start]")!
+    .addEventListener("click", () => startDemo());
+  for (const button of document.querySelectorAll<HTMLElement>(
+    "[data-demo-query]",
+  )) {
+    button.addEventListener("click", () => {
+      startDemo(button.dataset.demoQuery);
+      demo.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }
+  // Scrolling belongs to the page again once the pointer leaves, or on touch,
+  // after a tap elsewhere.
+  demo.addEventListener("mouseleave", stopDemo);
+  document.addEventListener("pointerdown", (event) => {
+    if (event.target instanceof Node && !demo.contains(event.target))
+      stopDemo();
+  });
+
+  // Shrinks the bottom blur once the hero strip scrolls clear of it, and
+  // restores it on the way back.
+  const strip = document.querySelector<HTMLElement>(".hero-strip")!;
+  const blur = document.querySelector<HTMLElement>("[data-hero-blur]")!;
+  new IntersectionObserver(
+    ([entry]) => {
+      if (!entry) return;
+      const rootBottom = entry.rootBounds?.bottom ?? innerHeight;
+      blur.toggleAttribute(
+        "data-past-hero",
+        entry.boundingClientRect.bottom <= rootBottom + 1,
+      );
+    },
+    {
+      rootMargin: `0px 0px -${strip.offsetHeight}px 0px`,
+      threshold: [0, 1],
+    },
+  ).observe(strip);
+</script>

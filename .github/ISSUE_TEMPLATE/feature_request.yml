@@ -1,0 +1,11 @@
+name: Feature request
+description: Suggest an idea for Mitty
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The problem first, then the idea.
+    validations:
+      required: true

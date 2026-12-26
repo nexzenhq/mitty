@@ -1,0 +1,35 @@
+---
+import PinBoard from "@/components/PinBoard.astro";
+import "@/styles/global.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Mitty live demo</title>
+  </head>
+  <body class="h-dvh overflow-hidden font-[system-ui]">
+    <PinBoard />
+    <div class="absolute inset-0 grid place-items-center">
+      <div class="grid justify-items-center gap-4 rounded-3xl bg-stone-950/90 px-10 py-8 text-center shadow-2xl backdrop-blur-xl">
+        <p data-status role="status" class="text-lg">
+          Mitty is closed.
+        </p>
+        <button
+          data-open
+          type="button"
+          class="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-black"
+        >
+          Open Mitty again
+        </button>
+      </div>
+    </div>
+    <script>
+      import "@/lib/demo/start";
+    </script>
+  </body>
+</html>

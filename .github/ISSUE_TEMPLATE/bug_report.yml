@@ -1,0 +1,22 @@
+name: Bug report
+description: Something in Mitty is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mitty and Chrome versions
+      placeholder: Mitty 1.7.0, Chrome 143, macOS 26
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or console errors

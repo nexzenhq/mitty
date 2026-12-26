@@ -1,0 +1,86 @@
+---
+import { calculate } from "@mitty/extension/src/lib/palette/calc";
+import { colorQuery } from "@mitty/extension/src/lib/palette/color";
+import Icon from "@/components/Icon.astro";
+
+// Answered by the extension's own calculator at build time.
+const sums = [
+  "32% of 5",
+  "5 ft + 3 in",
+  "3 teaspoons in ml",
+  "2rem to px",
+  "255 to hex",
+  "#f80 to hsl",
+].map((query) => {
+  const sum =
+    calculate(query, { units: true, remBase: 16 }) ?? colorQuery(query);
+  if (!sum) throw new Error(`The calculator no longer answers "${query}"`);
+  return { query, answer: sum.answer };
+});
+
+const cards = [
+  {
+    icon: "search",
+    title: "Search your whole browser",
+    text: 'Tabs, bookmarks, history and commands share one list, ranked by what you pick. Typing "gihub" still finds GitHub.',
+  },
+  {
+    icon: "bolt",
+    title: "!bangs without the detour",
+    text: "!yt lofi opens YouTube results directly. Mitty keeps DuckDuckGo's bang list on your computer and builds the link itself.",
+  },
+  {
+    icon: "shield",
+    title: "Your history stays in Chrome",
+    text: "Mitty reads your tabs, bookmarks and history on your device and never uploads them. It has no accounts, analytics or servers.",
+  },
+] as const;
+---
+
+<section
+  id="features"
+  class="mx-auto max-w-6xl scroll-mt-12 px-6 pt-24 pb-28"
+  data-reveal-group
+>
+  <h2
+    data-reveal
+    class="mx-auto max-w-4xl text-center text-4xl tracking-[-0.04em] text-balance md:text-6xl"
+  >
+    Skip the new tab
+  </h2>
+
+  <div class="mt-16 grid gap-4 md:grid-cols-5">
+    <article
+      data-reveal
+      class="grid-lines surface flex flex-col rounded-3xl border border-white/10 p-8 md:col-span-3"
+    >
+      <Icon name="calculator" className="size-6 text-brand" />
+      <h3 class="mt-4 text-2xl tracking-tight">Answers while you type</h3>
+      <p class="mt-2 max-w-md text-muted-foreground">
+        Math, units, currency, time zones, dates, colors and weather. Press
+        Enter to copy the answer.
+      </p>
+      <dl class="mt-8 grid flex-1 rounded-xl border border-white/10 bg-black/40 px-5">
+        {sums.map(({ query, answer }) => (
+          <div class="flex items-center justify-between gap-4 border-b border-white/8 py-3 last:border-0">
+            <dt class="text-muted-foreground">{query}</dt>
+            <dd class="text-right font-medium">{answer}</dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+
+    <div class="grid gap-4 md:col-span-2">
+      {cards.map((card) => (
+        <article
+          data-reveal
+          class="surface rounded-3xl border border-white/10 p-7"
+        >
+          <Icon name={card.icon} className="size-6 text-brand" />
+          <h3 class="mt-4 text-lg tracking-tight">{card.title}</h3>
+          <p class="mt-1.5 text-sm text-muted-foreground">{card.text}</p>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

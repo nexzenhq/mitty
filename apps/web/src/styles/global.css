@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-sora);
+}
+
+/* Dark only, in the extension's colors (components/ui/theme.css there). */
+@theme {
+  --color-background: #0a0a0a;
+  --color-foreground: #fafafa;
+  --color-muted-foreground: #a8a29e;
+  --color-brand: #ff9d52;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    font-size: 15px;
+    overflow-x: clip;
+    scrollbar-gutter: stable;
+    @media (width >= 1600px) {
+      font-size: 17px;
+    }
+    @media (width >= 1800px) {
+      font-size: 18px;
+    }
+  }
+  body {
+    @apply isolate overflow-x-clip bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-bricolage);
+    font-weight: 800;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+  ::selection {
+    @apply bg-foreground text-background;
+  }
+}

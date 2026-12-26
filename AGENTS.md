@@ -14,6 +14,15 @@ Mitty is truly open. We share our roadmap, we share how we think about things, a
 
 Lots of similar command palette extensions have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of Mitty. We regularly audit for performance regressions, often caused by indexing methods, css animations, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
 
+## Monorepo
+
+This repo is a Bun workspace with two apps and no shared package:
+
+- `apps/extension/` (`@mitty/extension`) is the Chrome extension. Everything below is about it unless it says otherwise, and paths are inside it.
+- `apps/web/` (`@mitty/web`) is the landing page at mitty.nexzen.sh. Read [apps/web/AGENTS.md](apps/web/AGENTS.md) before working there.
+
+Run commands from the repo root. The landing page's live demo imports the palette and search code from `apps/extension/src/lib/`, so `bun run check` and `bun run build` cover both apps when that code changes.
+
 ## A note from Ard
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
@@ -33,8 +42,8 @@ The most common defect in this repo is a change that works on the path you teste
 
 - Before handing back or pushing, run `bun run verify` (runs `check`, `lint`, `format:check`, and `test`). Also run `bun run build && bun run size` when changing entrypoints, `wxt.config.ts`, dependencies, or assets.
 - Add tests to `tests/` only for real user-facing behavior or non-trivial regressions. Skip smoke tests and standalone test files for tiny fixes.
-- For search, ranking, or overlay performance changes, compare against main with `bun run bench` using [bench/HARNESS.md](bench/HARNESS.md).
-- For UI changes, load `.output/chrome-mv3` in Chrome and walk the changed flow across the overlay, fallback panel, popup, and options page before calling it done. Use WXT's throwaway profile for this instead of Playwright or Puppeteer.
+- For search, ranking, or overlay performance changes, compare against main with `bun run bench` using [bench/HARNESS.md](apps/extension/bench/HARNESS.md).
+- For UI changes, load `apps/extension/.output/chrome-mv3` in Chrome and walk the changed flow across the overlay, fallback panel, popup, and options page before calling it done. Use WXT's throwaway profile for this instead of Playwright or Puppeteer.
 
 ## Pull requests
 
@@ -47,30 +56,30 @@ The most common defect in this repo is a change that works on the path you teste
 
 ## Where code lives
 
-- `entrypoints/` holds the WXT entrypoints. `background.ts` is the worker, `overlay.ts` injects into tabs, `panel/` is the fallback window, and `options/` and `popup/` are Preact pages.
-- `lib/background/` handles Chrome APIs, search, ranking, bangs, operators, usage, and network fetches.
-- `lib/palette/` is the plain DOM palette UI and inline tools. No Preact or React.
-- `lib/types.ts` and `lib/settings.ts` define worker messages and flat `storage.sync` settings.
-- `components/` holds shared Preact UI for `options/` and `popup/`. Base controls wrap `@base-ui/react` in `components/ui/`.
+- `src/entrypoints/` holds the WXT entrypoints. `background.ts` is the worker, `overlay.ts` injects into tabs, `panel/` is the fallback window, and `options/` and `popup/` are Preact pages.
+- `src/lib/background/` handles Chrome APIs, search, ranking, bangs, operators, usage, and network fetches.
+- `src/lib/palette/` is the plain DOM palette UI and inline tools. No Preact or React.
+- `src/lib/types.ts` and `src/lib/settings.ts` define worker messages and flat `storage.sync` settings.
+- `src/components/` holds shared Preact UI for `options/` and `popup/`. Base controls wrap `@base-ui/react` in `src/components/ui/`.
 - `tests/` holds `bun:test` suites for user-facing features.
-- `bench/` holds Playwright benchmarks and JSON runs. Read [bench/HARNESS.md](bench/HARNESS.md) and [DEVELOPMENT.md](DEVELOPMENT.md) before perf work.
+- `bench/` holds Playwright benchmarks and JSON runs. Read [bench/HARNESS.md](apps/extension/bench/HARNESS.md) and [DEVELOPMENT.md](apps/extension/DEVELOPMENT.md) before perf work.
 
 ## Taste
 
-- Keep `lib/palette/` framework-free. Preact and `@base-ui/react` belong in `options/` and `popup/`, not in the overlay. `mitty/no-framework-in-palette` enforces this.
+- Keep `src/lib/palette/` framework-free. Preact and `@base-ui/react` belong in `options/` and `popup/`, not in the overlay. `mitty/no-framework-in-palette` enforces this.
 - Reuse one overlay stylesheet, mount on `<html>`, and keep at most one query in flight so fast typing does not queue IPC work.
-- Put Chrome API calls, network fetches, and storage writes in `lib/background/`. The palette sends a typed `Message` over `browser.runtime.sendMessage` and renders what comes back.
+- Put Chrome API calls, network fetches, and storage writes in `src/lib/background/`. The palette sends a typed `Message` over `browser.runtime.sendMessage` and renders what comes back.
 - Run independent worker lookups in parallel with `Promise.all`, warm caches like history on open, and keep result caps and ranking work tight on every keystroke.
 - Register service worker listeners synchronously inside `defineBackground()` so Chrome wakes the worker for them.
-- Keep settings flat in `DEFAULTS` inside `lib/settings.ts` and read them through `cachedSettings()` on hot paths, falling back to `loadSettings()`.
-- Put base control styles in `components/ui/` so call sites do not restyle `Button` or `Switch` from scratch.
+- Keep settings flat in `DEFAULTS` inside `src/lib/settings.ts` and read them through `cachedSettings()` on hot paths, falling back to `loadSettings()`.
+- Put base control styles in `src/components/ui/` so call sites do not restyle `Button` or `Switch` from scratch.
 - Inferred types over annotations. `any` is the enemy.
 - Skip comments that restate the code. Write a short comment only for a Chrome quirk, timing constraint, or invariant the code cannot show.
 - Use `useEffect` in Preact pages only to sync with an external source like `window` events or `browser.commands`. Derive state in render, act in handlers, and justify any remaining effect with `// oxlint-disable-next-line mitty/no-unreasoned-state-sync -- <why>`.
 - No continuously repainting animations; they peg the GPU on high-refresh displays.
 - Use `bun` as the package manager.
 - Use early returns whenever possible to keep control flow flat.
-- Always use Tailwind classes in `options/` and `popup/`; keep `lib/palette/` on its inline stylesheet.
+- Always use Tailwind classes in `options/` and `popup/`; keep `src/lib/palette/` on its inline stylesheet.
 - Use descriptive names, with a `handle` prefix for event handlers (`handleClick`, `handleKeyDown`), and prefer `const` arrow functions (`const toggle = () =>`).
 - Implement accessibility features on elements. For example, interactive elements should have `tabIndex={0}`, `aria-label`, `onClick`, `onKeyDown` like attributes where needed (unless already handled by base ui).
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
