@@ -2,8 +2,8 @@ import { browser } from "wxt/browser";
 import { MoonIcon } from "@solar-icons/react/bold-duotone/moon";
 import { SettingsIcon } from "@solar-icons/react/bold-duotone/settings";
 import { SunIcon } from "@solar-icons/react/bold-duotone/sun";
-import { mountSettings, ToggleRow } from "@/components/settings";
-import { openOnNewTab, suggestions } from "@/components/pages";
+import { mountSettings, NewTabToggle, ToggleRow } from "@/components/settings";
+import { suggestions } from "@/components/pages";
 import { Button, Card, Title } from "@/components/ui";
 import { saveSetting } from "@/lib/settings";
 
@@ -50,7 +50,7 @@ mountSettings(({ settings }) => {
         </div>
       </header>
       <Card className="px-5 py-0">
-        <ToggleRow field={openOnNewTab} settings={settings} />
+        <NewTabToggle />
         <ToggleRow field={suggestions} settings={settings} />
       </Card>
     </main>

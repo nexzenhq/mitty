@@ -3,9 +3,12 @@
 
 import { browser } from "wxt/browser";
 
-export const DEFAULTS = {
-  openOnNewTab: true,
+// "Open on new tab" is not stored here: it is on exactly when Chrome has
+// granted this optional host permission, which the overlay needs to open over
+// a tab the user never clicked. Chrome keeps it in sync across revokes.
+export const NEW_TAB_ACCESS = { origins: ["<all_urls>"] };
 
+export const DEFAULTS = {
   // Add-ons, each with an on/off switch like Raycast's built-in extensions.
   calculator: true,
   calcHistory: true,

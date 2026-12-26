@@ -29,7 +29,7 @@ bun run bench:browser --suite worker --base main --full --chrome-history --out /
 ```
 
 - Use quick browser runs while iterating. Add `--full` for a verdict on the selected suite.
-- Prefer Ard-PC for browser comparisons. Use the same machine and dataset for both builds. The default is synthetic. Use `--chrome-history` only with permission and keep browsing data on that machine.
+- Prefer one dedicated machine for browser comparisons. Use the same machine and dataset for both builds. The default is synthetic. Use `--chrome-history` only with permission and keep browsing data on that machine.
 - Run comparisons one at a time. Let the script finish before reading its output.
 - Pass `--help` to either command for more options.
 
@@ -39,7 +39,7 @@ Lead with p50 for typical latency. Check p95 for occasional stalls and frame tim
 
 `REGRESS` and `FASTER` mark changes that passed the verdict rules. Repeat `INVESTIGATE` cases before drawing conclusions. `INVALID` means a required timing had no successful samples.
 
-On Ard-PC, the browser tests flagged all 13 cases with intended delays of 2, 5 or 10 ms. None of the four 0.5 ms cases triggered a regression verdict. Treat small differences cautiously.
+On our benchmark machine, the browser tests flagged all 13 cases with intended delays of 2, 5 or 10 ms. None of the four 0.5 ms cases triggered a regression verdict. Treat small differences cautiously.
 
 ## Show the comparison
 

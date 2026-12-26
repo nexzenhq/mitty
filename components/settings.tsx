@@ -1,5 +1,8 @@
 import { render, type ComponentChildren, type ComponentType } from "preact";
+import { useEffect, useState } from "preact/hooks";
+import { browser } from "wxt/browser";
 import {
+  NEW_TAB_ACCESS,
   loadSettings,
   onSettingsChange,
   saveSetting,
@@ -65,6 +68,47 @@ export const ToggleRow = ({
         aria-label={field.label}
         disabled={disabled}
         checked={settings[field.key]}
+        onCheckedChange={handleCheckedChange}
+      />
+    </Row>
+  );
+};
+
+/**
+ * "Open on new tab", backed by Chrome's optional host permission instead of
+ * storage. The popup closes while Chrome's prompt is up, so nothing here may
+ * depend on the request resolving; the listeners pick up the result.
+ */
+export const NewTabToggle = () => {
+  const [granted, setGranted] = useState<boolean>();
+  // oxlint-disable-next-line mitty/no-unreasoned-state-sync -- mirror Chrome's permission, which chrome://extensions can also change
+  useEffect(() => {
+    const sync = () =>
+      void browser.permissions.contains(NEW_TAB_ACCESS).then(setGranted);
+    sync();
+    browser.permissions.onAdded.addListener(sync);
+    browser.permissions.onRemoved.addListener(sync);
+    return () => {
+      browser.permissions.onAdded.removeListener(sync);
+      browser.permissions.onRemoved.removeListener(sync);
+    };
+  }, []);
+
+  const handleCheckedChange = (on: boolean) =>
+    void (on
+      ? browser.permissions.request(NEW_TAB_ACCESS)
+      : browser.permissions.remove(NEW_TAB_ACCESS));
+
+  return (
+    <Row
+      label="Open on new tab"
+      desc="Show Mitty instead of a blank tab. Chrome asks for access to all sites."
+    >
+      <Switch
+        aria-label="Open on new tab"
+        // Hidden until Chrome answers so the thumb doesn't slide on open.
+        className={cn(granted === undefined && "invisible")}
+        checked={granted ?? false}
         onCheckedChange={handleCheckedChange}
       />
     </Row>

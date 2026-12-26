@@ -69,12 +69,6 @@ interface Page {
   examples?: string[];
 }
 
-export const openOnNewTab = {
-  type: "toggle",
-  key: "openOnNewTab",
-  label: "Open on new tab",
-  desc: "Show Mitty instead of a blank tab.",
-} as const;
 export const suggestions = {
   type: "toggle",
   key: "suggestions",
@@ -98,7 +92,6 @@ export const PAGES: Page[] = [
     desc: "Choose how Mitty opens and searches.",
     Icon: SettingsIcon,
     fields: [
-      openOnNewTab,
       suggestions,
       {
         type: "toggle",

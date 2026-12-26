@@ -74,7 +74,13 @@ export default defineConfig({
       "sessions",
       "storage",
     ],
-    host_permissions: ["<all_urls>"],
+    // Only the endpoints without CORS headers; Coinbase and Open-Meteo allow
+    // any origin. "Open on new tab" requests <all_urls> when switched on.
+    host_permissions: [
+      "https://suggestqueries.google.com/*",
+      "https://duckduckgo.com/*",
+    ],
+    optional_host_permissions: ["<all_urls>"],
     commands: {
       "toggle-panel": {
         suggested_key: {

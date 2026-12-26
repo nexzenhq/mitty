@@ -1,12 +1,17 @@
-# <img width="32" height="32" alt="mitty5" src="https://github.com/ardzero/mitty/blob/main/assets/mitty.svg" /> Mitty Search (WIP)
+# <img width="32" height="32" alt="" src="assets/mitty.svg" /> Mitty Search
 
 Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.
+
+## Install
+
+- **Chrome Web Store:** coming soon.
+- **From source:** see [Development](#development), then load `.output/chrome-mv3` unpacked.
 
 Press `Ctrl+Shift+K` to search tabs, bookmarks and history, open URLs, run `>` commands, or use DuckDuckGo `!bangs`. Run "Search Bookmarks" or "History Search" to search just one source (with folder paths and visit times); Esc or Backspace goes back.
 
 ## Settings and add-ons
 
-Click the Mitty toolbar icon to toggle **Open on new tab** or **Google suggestions**. Turning off **Open on new tab** keeps Chrome's normal new tab behavior.
+Click the Mitty toolbar icon to toggle **Open on new tab** or **Google suggestions**. **Open on new tab** is off by default: turning it on asks Chrome for access to all sites, so Mitty can open over the tab you were on when you open a new tab. Turning it off removes that access and restores Chrome's normal new tab.
 
 Choose the gear icon, run `> Mitty Settings`, or press `Cmd+,` / `Ctrl+,` inside the palette to open the settings window. General Settings includes Google Search Builder and suggestions. Calculator includes history, conversions and the rem size. Weather has its own temperature settings and requires Calculator. Bangs controls direct site searches. Settings sync with your Chrome profile.
 
@@ -75,9 +80,8 @@ bun install
 bun run dev        # opens Chrome with the extension loaded and hot reload
 bun run build      # production build in .output/chrome-mv3
 bun run zip        # store-ready zip in .output/
-bun check          # type check
-bun test           # run tests
-bun run format     # prettier
+bun run verify     # type check, lint, format check and tests
+bun run format     # oxfmt
 ```
 
 To load a build by hand, open `chrome://extensions`, enable Developer mode, click "Load unpacked" and pick `.output/chrome-mv3`.
@@ -96,3 +100,15 @@ To load a build by hand, open `chrome://extensions`, enable Developer mode, clic
 | `lib/palette/`              | Palette UI (shadow DOM), styles, keyboard shortcuts                     |
 | `lib/types.ts`              | Result items and the message protocol shared by both sides              |
 | `wxt.config.ts`             | Manifest (permissions, commands); version comes from `package.json`     |
+
+## Privacy
+
+No accounts, no analytics, no servers of our own. See [PRIVACY.md](PRIVACY.md) for what is stored and what is sent.
+
+## Contributing
+
+Issues and PRs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## License
+
+[MIT](LICENSE)

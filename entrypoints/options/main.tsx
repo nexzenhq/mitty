@@ -1,6 +1,6 @@
 import { browser } from "wxt/browser";
 import { useEffect, useState } from "preact/hooks";
-import { Brand, mountSettings, Row } from "@/components/settings";
+import { Brand, mountSettings, NewTabToggle, Row } from "@/components/settings";
 import { AppearancePreview } from "./appearance-preview";
 import { TimeAliases } from "./time-aliases";
 import { SelectSetting, SettingRow } from "./setting-row";
@@ -160,6 +160,7 @@ mountSettings(({ settings }) => {
               else one; rows span both unless they opt into a single column. */}
           {page.fields.length > 0 && (
             <Card className="grid grid-cols-[repeat(auto-fit,minmax(max(228px,calc((100%_-_24px)/2)),1fr))] gap-x-6 *:col-span-full">
+              {page.id === "general" && <NewTabToggle />}
               {page.fields.map((field) => (
                 <SettingRow
                   key={field.key}

@@ -16,7 +16,7 @@ import {
   registerPopup,
 } from "@/lib/background/popup";
 import { recordCalc } from "@/lib/background/calcHistory";
-import { cachedSettings, loadSettings } from "@/lib/settings";
+import { cachedSettings, loadSettings, NEW_TAB_ACCESS } from "@/lib/settings";
 import { weather } from "@/lib/background/weather";
 import { query, scopedQuery, suggest } from "@/lib/background/search";
 import { recordUse } from "@/lib/background/usage";
@@ -72,8 +72,7 @@ export default defineBackground(() => {
         newTabGate.allowNext = false;
         return true;
       },
-      isEnabled: async () =>
-        (cachedSettings() ?? (await loadSettings())).openOnNewTab,
+      isEnabled: () => browser.permissions.contains(NEW_TAB_ACCESS),
       getWindow: (windowId) => browser.windows.get(windowId).catch(() => null),
       queryTabs: (windowId) => browser.tabs.query({ windowId }),
       canInject: (tabId) => canInjectForNewTab(tabId),
