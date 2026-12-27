@@ -25,8 +25,8 @@ const now = Date.now();
 
 export const tabs = [
   [
-    "ardzero/mitty: Command palette for Chrome",
-    "https://github.com/ardzero/mitty",
+    "nexzenhq/mitty: Command palette for Chrome",
+    "https://github.com/nexzenhq/mitty",
   ],
   ["Landing page - Figma", "https://www.figma.com/design/landing-page"],
   ["lofi hip hop radio - YouTube", "https://www.youtube.com/watch?v=lofi"],

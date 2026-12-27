@@ -43,4 +43,4 @@ When you run a search or open a result, your browser goes to that site like any 
 
 ## Changes and contact
 
-Changes to this policy land in this file, with history on [GitHub](https://github.com/ardzero/mitty/commits/main/PRIVACY.md). Questions: [open an issue](https://github.com/ardzero/mitty/issues).
+Changes to this policy land in this file, with history on [GitHub](https://github.com/nexzenhq/mitty/commits/main/PRIVACY.md). Questions: [open an issue](https://github.com/nexzenhq/mitty/issues).

@@ -47,7 +47,7 @@ PRIVATE BY DESIGN
 No accounts, no analytics, no servers of our own. Your tabs, bookmarks and history never leave your browser.
 
 OPEN SOURCE
-MIT licensed: https://github.com/ardzero/mitty
+MIT licensed: https://github.com/nexzenhq/mitty
 ```
 
 **Assets you still need to make:**
@@ -99,4 +99,4 @@ Screenshot ideas: palette over a page, calculator card, bangs view, settings win
 
 Certify all three: not sold, not used for unrelated purposes, not used for credit or lending.
 
-**Privacy policy URL:** `https://github.com/ardzero/mitty/blob/main/PRIVACY.md` (works once the repo is public).
+**Privacy policy URL:** `https://github.com/nexzenhq/mitty/blob/main/PRIVACY.md` (works once the repo is public).

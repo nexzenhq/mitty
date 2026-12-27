@@ -3,12 +3,12 @@
   "version": "1.7.0",
   "private": true,
   "description": "Raycast-style command palette and search bar for Chrome, with !bangs and live Google suggestions.",
-  "homepage": "https://github.com/ardzero/mitty",
-  "bugs": "https://github.com/ardzero/mitty/issues",
+  "homepage": "https://github.com/nexzenhq/mitty",
+  "bugs": "https://github.com/nexzenhq/mitty/issues",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ardzero/mitty.git"
+    "url": "https://github.com/nexzenhq/mitty.git"
   },
   "type": "module",
   "scripts": {

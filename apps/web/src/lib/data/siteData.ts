@@ -1,4 +1,4 @@
-export const REPO = "https://github.com/ardzero/mitty";
+export const REPO = "https://github.com/nexzenhq/mitty";
 
 export const siteData = {
   name: "Mitty Search - Command palette for Chrome",
