@@ -773,7 +773,15 @@ export const startPalette = () => {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (!host || e.target !== host) return;
+    if (!host) return;
+    if (e.target !== host) {
+      if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      }
+      return;
+    }
     e.stopImmediatePropagation();
 
     const focused = host.shadowRoot?.activeElement;
@@ -943,28 +951,66 @@ export const startPalette = () => {
     e.preventDefault();
   };
 
+  let raising = false;
+  let reclaiming = false;
+  let reclaimAt = 0;
+  let reclaimCount = 0;
+  let bodyInerted = false;
+
   const focusInput = () => {
-    if (!host) return;
+    if (!host || raising) return;
     // Pull focus out of embedded text-input iframes (e.g. Google Docs/Slides).
     if (document.activeElement instanceof HTMLIFrameElement) window.focus();
     const field = menu?.input ?? input;
     field.focus();
-    // Focus is refused while a newer page dialog makes the palette inert.
-    if (host.shadowRoot?.activeElement === field) return;
-    raise();
+    // Focus is refused only while a native page :modal dialog makes us inert.
+    if (host.shadowRoot?.activeElement === field || !document.hasFocus())
+      return;
+    if (scrim?.matches(":modal")) return;
+    raise(true);
     field.focus();
   };
 
-  // Page dialogs, popovers and fullscreen elements sit in the browser's top
-  // layer, above any z-index, and a modal one blocks everything outside it.
-  // Only a newer modal dialog beats that, so the palette is one.
-  const raise = () => {
-    if (!scrim) return;
-    scrim.close();
-    // Inert for the call, so showModal() leaves focus to focusInput().
-    scrim.inert = true;
-    scrim.showModal();
-    scrim.inert = false;
+  // Cap reactive focus reclaims so a page focus trap or modal that fights
+  // back cannot lock the tab in a focus/toggle ping-pong loop.
+  const reclaimFocus = (raiseMode?: "popover" | "modal") => {
+    if (!host || raising || reclaiming) return;
+    const now = performance.now();
+    if (now - reclaimAt > 200) {
+      reclaimAt = now;
+      reclaimCount = 0;
+    }
+    if (++reclaimCount > 10) return;
+    reclaiming = true;
+    try {
+      if (raiseMode) raise(raiseMode === "modal");
+      focusInput();
+    } finally {
+      reclaiming = false;
+    }
+  };
+
+  // Use a manual popover by default: it enters the browser top layer above
+  // page modals, popovers and fullscreen without marking the page inert
+  // (which can hang Chrome when a page modal already manages inert/focus).
+  // Promote to a modal <dialog> only if a native :modal dialog blocks focus.
+  const raise = (modal = false) => {
+    if (!scrim || raising) return;
+    raising = true;
+    try {
+      if (modal || scrim.matches(":modal")) {
+        if (scrim.matches(":popover-open")) scrim.hidePopover();
+        scrim.removeAttribute("popover");
+        if (scrim.open) scrim.close();
+        scrim.showModal();
+      } else {
+        if (scrim.matches(":popover-open")) scrim.hidePopover();
+        scrim.popover = "manual";
+        scrim.showPopover();
+      }
+    } finally {
+      raising = false;
+    }
   };
 
   // Undo the page's zoom so the palette keeps one size on every site.
@@ -1044,27 +1090,45 @@ export const startPalette = () => {
     // once, so keystrokes during one collapse into a single follow-up.
     const handleInput = () => void refresh();
     input.addEventListener("input", handleInput);
-    // Editors can cancel shortcuts and clipboard events during document
-    // capture. Stop them one level earlier, leaving Chrome's defaults intact.
+    // Editors and modal focus traps listen during document capture. Stop
+    // palette events one level earlier on window, leaving Chrome defaults intact.
     editingEvents = new AbortController();
     const capture = { capture: true, signal: editingEvents.signal };
     window.addEventListener("keydown", handleKeyDown, capture);
     const handleEditingEvent = (event: Event) => {
-      if (event.target === host) event.stopImmediatePropagation();
+      if (
+        event.target === host ||
+        (event instanceof FocusEvent && event.relatedTarget === host)
+      ) {
+        event.stopImmediatePropagation();
+      }
     };
-    for (const type of ["copy", "cut", "paste", "beforeinput"]) {
+    for (const type of [
+      "copy",
+      "cut",
+      "paste",
+      "beforeinput",
+      "focus",
+      "blur",
+      "focusin",
+      "focusout",
+    ]) {
       window.addEventListener(type, handleEditingEvent, capture);
     }
     // Keep focus inside the palette if the underlying page (e.g. Google
     // Docs/Slides' hidden accessibility iframe) tries to reclaim it on tab
     // activation. Allow focus to move freely to Chrome UI (e.g. Cmd+L).
     const handleFocusIn = (e: FocusEvent) => {
+      if (raising) {
+        e.stopImmediatePropagation();
+        return;
+      }
       if (
         !document.hidden &&
         e.target !== host &&
         !host?.shadowRoot?.activeElement
       ) {
-        focusInput();
+        reclaimFocus();
       }
     };
     const handleWindowBlur = () => {
@@ -1072,16 +1136,15 @@ export const startPalette = () => {
         !document.hidden &&
         document.activeElement instanceof HTMLIFrameElement
       ) {
-        focusInput();
+        reclaimFocus();
       }
     };
-    document.addEventListener("focusin", handleFocusIn, capture);
+    window.addEventListener("focusin", handleFocusIn, capture);
     // A dialog or popover the page opens later lands above the palette.
     const handleToggle = ({ target }: Event) => {
-      if (!(target instanceof Element)) return;
-      if (!target.matches(":modal, :popover-open")) return;
-      raise();
-      focusInput();
+      if (raising || !(target instanceof Element)) return;
+      if (target.matches(":modal")) reclaimFocus("modal");
+      else if (target.matches(":popover-open")) reclaimFocus("popover");
     };
     document.addEventListener("toggle", handleToggle, capture);
     window.addEventListener("blur", handleWindowBlur, {
@@ -1093,7 +1156,13 @@ export const startPalette = () => {
     root.addEventListener("keypress", handleStopPropagation);
 
     // Mount on <html>, not <body>: a page that sets filter, opacity or mask
-    // on body would otherwise stop the panel blurring the page.
+    // on body would otherwise stop the panel blurring the page. Marking <body>
+    // inert keeps page modal focus traps (even window-capture ones) from
+    // pulling focus back while Mitty is open, without using showModal().
+    if (!IS_WINDOW && document.body && !document.body.inert) {
+      document.body.inert = true;
+      bodyInerted = true;
+    }
     document.documentElement.append(host);
     raise();
     focusInput();
@@ -1143,6 +1212,10 @@ export const startPalette = () => {
     editingEvents?.abort();
     host.remove();
     host = null;
+    if (bodyInerted && document.body) {
+      document.body.inert = false;
+      bodyInerted = false;
+    }
     menu = null;
     scope = null;
     // The next open builds a fresh list, so nothing is "already shown".
@@ -1150,6 +1223,8 @@ export const startPalette = () => {
     calc = null;
     lastQuery = "";
     sel = 0;
+    reclaimCount = 0;
+    reclaimAt = 0;
     if (IS_WINDOW) {
       if (silent) return;
       send({ type: "close" });
