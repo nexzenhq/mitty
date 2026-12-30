@@ -78,10 +78,20 @@ describe("handleNewTabCreated", () => {
     expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
   });
 
-  test("leaves background, opener-linked, grouped, and unfocused-window tabs alone", async () => {
+  test("replaces a Chrome 159+ Cmd+T tab whose opener is the tab you were on", async () => {
+    const { deps, calls } = makeHarness();
+    const intercepted = await handleNewTabCreated(
+      makeTab({ openerTabId: 1 }),
+      deps,
+    );
+    expect(intercepted).toBe(true);
+    expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+  });
+
+  test("leaves background, foreign-opener, grouped, and unfocused-window tabs alone", async () => {
     for (const tab of [
       makeTab({ active: false }),
-      makeTab({ openerTabId: 1 }),
+      makeTab({ openerTabId: 99 }),
       makeTab({ groupId: 7 }),
       makeTab({ pendingUrl: "https://derf.ardzero.com/applications" }),
     ]) {

@@ -4,8 +4,8 @@
 //
 // Platform limit: Chrome's tabs.onCreated does not expose who initiated a tab,
 // so a bare tabs.create({}) in the focused normal window (active, ungrouped,
-// no opener, no immediate navigation/grouping) is indistinguishable from Cmd+T
-// without extra permissions like "debugger".
+// no immediate navigation/grouping) is indistinguishable from Cmd+T without
+// extra permissions like "debugger".
 
 import { browser, type Browser } from "wxt/browser";
 import { NEW_TAB_ACCESS } from "../settings";
@@ -63,13 +63,12 @@ export const isBlankNewTabUrl = (
 
 /**
  * True only for a foreground, standalone blank new tab that looks
- * user-initiated (Cmd+T / "+"). Background tabs, tabs opened by another tab,
- * and tabs inside a tab group (used by browser-agent extensions) are skipped.
+ * user-initiated (Cmd+T / "+"). Background tabs and tabs inside a tab group
+ * (used by browser-agent extensions) are skipped.
  */
 export const isUserNewTabCandidate = (tab: NewTabInfo): boolean => {
   if (!isBlankNewTabUrl(tab)) return false;
   if (!tab.active) return false;
-  if (tab.openerTabId != null) return false;
   if (tab.groupId != null && tab.groupId !== TAB_GROUP_ID_NONE) return false;
   return true;
 };
@@ -106,7 +105,13 @@ export const handleNewTabCreated = async (
   const [prev] = siblings
     .filter((t) => t.id !== newTab.id)
     .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-  if (!prev?.id || !(await deps.canInject(prev.id))) return false;
+  if (!prev?.id) return false;
+  // Recent Chrome (seen on 159) sets openerTabId to the tab you were on for
+  // Cmd+T and "+". An opener pointing anywhere else means something else did.
+  if (newTab.openerTabId != null && newTab.openerTabId !== prev.id) {
+    return false;
+  }
+  if (!(await deps.canInject(prev.id))) return false;
 
   // Re-check before injecting: an extension may have already navigated or
   // grouped this tab right after tabs.create({}).
