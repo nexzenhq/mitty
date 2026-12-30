@@ -3,9 +3,10 @@
 // exposes a distinguishing signal.
 //
 // Platform limit: Chrome's tabs.onCreated does not expose who initiated a tab,
-// so a bare tabs.create({}) in the focused normal window (active, ungrouped,
-// no immediate navigation/grouping) is indistinguishable from Cmd+T without
-// extra permissions like "debugger".
+// so a bare tabs.create({}) in the focused normal window, or one whose opener
+// is the tab you were on (active, ungrouped, no immediate navigation or
+// grouping), is indistinguishable from Cmd+T without extra permissions like
+// "debugger".
 
 import { browser, type Browser } from "wxt/browser";
 import { NEW_TAB_ACCESS } from "../settings";
@@ -74,15 +75,6 @@ export const isUserNewTabCandidate = (tab: NewTabInfo): boolean => {
 };
 
 /**
- * True only for the focused standard browser window. Skips unfocused windows
- * (e.g. an agent driving Chrome while the user is in another app) and
- * popup/app/devtools windows.
- */
-export const isFocusedNormalWindow = (
-  win: NewTabWindow | null | undefined,
-): boolean => Boolean(win?.focused && win.type === "normal");
-
-/**
  * Handles Chrome's tabs.onCreated event for Zen-style "+" interception.
  * Returns true if the blank tab was replaced with Mitty's overlay.
  */
@@ -100,17 +92,21 @@ export const handleNewTabCreated = async (
     deps.getWindow(newTab.windowId),
     deps.queryTabs(newTab.windowId),
   ]);
-  if (!isFocusedNormalWindow(win)) return false;
+  // Popup, app and devtools windows keep Chrome's own New Tab.
+  if (win?.type !== "normal") return false;
 
   const [prev] = siblings
     .filter((t) => t.id !== newTab.id)
     .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
   if (!prev?.id) return false;
   // Recent Chrome (seen on 159) sets openerTabId to the tab you were on for
-  // Cmd+T and "+". An opener pointing anywhere else means something else did.
-  if (newTab.openerTabId != null && newTab.openerTabId !== prev.id) {
-    return false;
-  }
+  // Cmd+T and "+", which marks the tab as yours. Without an opener (older
+  // Chrome, tabs.create({})), require a focused window so an agent driving
+  // Chrome while you're in another app keeps its tab. Chrome can report a
+  // real Cmd+T window as unfocused, so the opener case skips that check.
+  const fromYou =
+    newTab.openerTabId == null ? win.focused : newTab.openerTabId === prev.id;
+  if (!fromYou) return false;
   if (!(await deps.canInject(prev.id))) return false;
 
   // Re-check before injecting: an extension may have already navigated or

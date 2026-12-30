@@ -79,13 +79,18 @@ describe("handleNewTabCreated", () => {
   });
 
   test("replaces a Chrome 159+ Cmd+T tab whose opener is the tab you were on", async () => {
-    const { deps, calls } = makeHarness();
-    const intercepted = await handleNewTabCreated(
-      makeTab({ openerTabId: 1 }),
-      deps,
-    );
-    expect(intercepted).toBe(true);
-    expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+    // Chrome can report the window as unfocused during a real Cmd+T.
+    for (const focused of [true, false]) {
+      const { deps, calls } = makeHarness({
+        getWindow: async () => ({ focused, type: "normal" }),
+      });
+      const intercepted = await handleNewTabCreated(
+        makeTab({ openerTabId: 1 }),
+        deps,
+      );
+      expect(intercepted).toBe(true);
+      expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+    }
   });
 
   test("leaves background, foreign-opener, grouped, and unfocused-window tabs alone", async () => {
