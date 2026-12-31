@@ -88,17 +88,26 @@ export const handleNewTabCreated = async (
   if (!isBlankNewTabUrl(newTab)) return false;
   if (deps.consumeAllowNext()) return false;
   if (!isUserNewTabCandidate(newTab)) return false;
-  if (!(await deps.isEnabled())) return false;
   if (newTab.id == null || newTab.windowId == null) return false;
 
-  const [win, siblings] = await Promise.all([
+  // One parallel batch before switching back: each call waits on Chrome's
+  // browser process, which is busy building the New Tab page, so serial calls
+  // stacked into visible delay on a real profile.
+  const [enabled, win, tabs] = await Promise.all([
+    deps.isEnabled(),
     deps.getWindow(newTab.windowId),
     deps.queryTabs(newTab.windowId),
   ]);
+  if (!enabled) return false;
   // Popup, app and devtools windows keep Chrome's own New Tab.
   if (win?.type !== "normal") return false;
 
-  const [prev] = siblings
+  // The fresh copy catches an extension that navigated or grouped this tab
+  // right after tabs.create({}).
+  const current = tabs.find((t) => t.id === newTab.id);
+  if (!current || !isUserNewTabCandidate(current)) return false;
+
+  const [prev] = tabs
     .filter((t) => t.id !== newTab.id)
     .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
   if (!prev?.id) return false;
@@ -110,11 +119,6 @@ export const handleNewTabCreated = async (
   const fromYou =
     newTab.openerTabId == null ? win.focused : newTab.openerTabId === prev.id;
   if (!fromYou) return false;
-
-  // Re-check before switching: an extension may have already navigated or
-  // grouped this tab right after tabs.create({}).
-  const beforeOpen = await deps.getTab(newTab.id);
-  if (!beforeOpen || !isUserNewTabCandidate(beforeOpen)) return false;
 
   // Switch back first so the New Tab page disappears at once. Injecting into
   // the hidden previous tab first kept the blank page up for 0.5-2s on
