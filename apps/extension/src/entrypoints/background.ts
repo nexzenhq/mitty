@@ -45,6 +45,14 @@ export default defineBackground(() => {
     migrateNewTabSetting(reason).catch(() => {});
   });
 
+  // Kept in memory so Cmd+T can switch back without asking Chrome first.
+  // Giving the access up reloads the extension (below), so only a grant needs
+  // to refresh it.
+  let newTabAccess = browser.permissions.contains(NEW_TAB_ACCESS);
+  browser.permissions.onAdded.addListener(() => {
+    newTabAccess = browser.permissions.contains(NEW_TAB_ACCESS);
+  });
+
   // Chrome drops the required hosts along with the all-sites access covering
   // them, which breaks suggestions and bangs. Asking for them again would show
   // a prompt; a reload brings them back quietly.
@@ -87,7 +95,7 @@ export default defineBackground(() => {
         newTabGate.allowNext = false;
         return true;
       },
-      isEnabled: () => browser.permissions.contains(NEW_TAB_ACCESS),
+      isEnabled: () => newTabAccess,
       getWindow: (windowId) => browser.windows.get(windowId).catch(() => null),
       queryTabs: (windowId) => browser.tabs.query({ windowId }),
       canInject: (tabId) => canInjectForNewTab(tabId),

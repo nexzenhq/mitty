@@ -90,45 +90,63 @@ export const handleNewTabCreated = async (
   if (!isUserNewTabCandidate(newTab)) return false;
   if (newTab.id == null || newTab.windowId == null) return false;
 
-  // One parallel batch before switching back: each call waits on Chrome's
-  // browser process, which is busy building the New Tab page, so serial calls
-  // stacked into visible delay on a real profile.
-  const [enabled, win, tabs] = await Promise.all([
-    deps.isEnabled(),
+  if (!(await deps.isEnabled())) return false;
+  const newTabId = newTab.id;
+  const opener = newTab.openerTabId;
+
+  // Recent Chrome (seen on 159) sets openerTabId to the tab you were on for
+  // Cmd+T and "+". Switch back to it before anything else, so the blank page
+  // is gone after one call: Chrome's browser process is busy building the
+  // New Tab page, and on a real profile each call waits behind it. Checks
+  // run after; any bail returns to the new tab.
+  let switched = false;
+  if (opener != null) {
+    if (
+      !(await deps.activateTab(opener).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      return false;
+    }
+    switched = true;
+  }
+  const giveBack = async () => {
+    if (switched) await deps.activateTab(newTabId).catch(() => {});
+    return false;
+  };
+
+  const [win, tabs] = await Promise.all([
     deps.getWindow(newTab.windowId),
     deps.queryTabs(newTab.windowId),
   ]);
-  if (!enabled) return false;
   // Popup, app and devtools windows keep Chrome's own New Tab.
-  if (win?.type !== "normal") return false;
+  if (win?.type !== "normal") return giveBack();
 
   // The fresh copy catches an extension that navigated or grouped this tab
   // right after tabs.create({}).
-  const current = tabs.find((t) => t.id === newTab.id);
-  if (!current || !isUserNewTabCandidate(current)) return false;
+  const current = tabs.find((t) => t.id === newTabId);
+  if (!current || !isUntouchedNewTab(current)) return giveBack();
+  if (!switched && !current.active) return false;
 
-  const [prev] = tabs
-    .filter((t) => t.id !== newTab.id)
-    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-  if (!prev?.id) return false;
-  // Recent Chrome (seen on 159) sets openerTabId to the tab you were on for
-  // Cmd+T and "+", which marks the tab as yours. Without an opener (older
-  // Chrome, tabs.create({})), require a focused window so an agent driving
-  // Chrome while you're in another app keeps its tab. Chrome can report a
-  // real Cmd+T window as unfocused, so the opener case skips that check.
-  const fromYou =
-    newTab.openerTabId == null ? win.focused : newTab.openerTabId === prev.id;
-  if (!fromYou) return false;
+  // With an opener, it is the tab to return to, and it must be in this
+  // window. Without one (older Chrome, tabs.create({})), use the last tab
+  // you were on, and require a focused window so an agent driving Chrome
+  // while you're in another app keeps its tab. Chrome can report a real
+  // Cmd+T window as unfocused, so the opener case skips that check.
+  const prev =
+    opener != null
+      ? tabs.find((t) => t.id === opener)
+      : tabs
+          .filter((t) => t.id !== newTabId)
+          .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+  if (prev?.id == null) return giveBack();
+  if (!switched) {
+    if (!win.focused) return false;
+    await deps.activateTab(prev.id);
+    switched = true;
+  }
 
-  // Switch back first so the New Tab page disappears at once. Injecting into
-  // the hidden previous tab first kept the blank page up for 0.5-2s on
-  // Windows. Any later bail returns to the new tab.
-  await deps.activateTab(prev.id);
-  const newTabId = newTab.id;
-  const giveBack = async () => {
-    await deps.activateTab(newTabId).catch(() => {});
-    return false;
-  };
   if (!(await deps.canInject(prev.id))) return giveBack();
   if (!(await deps.openOverlay(prev.id))) return giveBack();
 
@@ -138,6 +156,6 @@ export const handleNewTabCreated = async (
   const latest = await deps.getTab(newTab.id);
   if (!latest || !isUntouchedNewTab(latest)) return giveBack();
 
-  await deps.removeTab(newTab.id);
+  await deps.removeTab(newTabId);
   return true;
 };

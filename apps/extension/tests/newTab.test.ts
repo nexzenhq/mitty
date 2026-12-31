@@ -95,10 +95,9 @@ describe("handleNewTabCreated", () => {
     }
   });
 
-  test("leaves background, foreign-opener, grouped, and unfocused-window tabs alone", async () => {
+  test("leaves background, grouped, and unfocused-window tabs alone", async () => {
     for (const tab of [
       makeTab({ active: false }),
-      makeTab({ openerTabId: 99 }),
       makeTab({ groupId: 7 }),
       makeTab({ pendingUrl: "https://derf.ardzero.com/applications" }),
     ]) {
@@ -106,6 +105,13 @@ describe("handleNewTabCreated", () => {
       expect(await handleNewTabCreated(tab, deps)).toBe(false);
       expect(calls).toEqual([]);
     }
+
+    // An opener outside this window: switched to first, then handed back.
+    const foreign = makeHarness();
+    expect(
+      await handleNewTabCreated(makeTab({ openerTabId: 99 }), foreign.deps),
+    ).toBe(false);
+    expect(foreign.calls).toEqual(["activate:99", "activate:2"]);
 
     const unfocused = makeHarness({
       getWindow: async () => ({ focused: false, type: "normal" }),
