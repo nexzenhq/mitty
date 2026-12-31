@@ -55,6 +55,8 @@ const makeHarness = (overrides: Partial<NewTabDeps> = {}) => {
     },
     activateTab: async (tabId) => {
       calls.push(`activate:${tabId}`);
+      // Like Chrome: activating another tab sends the new tab to the background.
+      if (currentTab) currentTab = { ...currentTab, active: tabId === 2 };
     },
     removeTab: async (tabId) => {
       calls.push(`remove:${tabId}`);
@@ -75,7 +77,7 @@ describe("handleNewTabCreated", () => {
     const { deps, calls } = makeHarness();
     const intercepted = await handleNewTabCreated(makeTab(), deps);
     expect(intercepted).toBe(true);
-    expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+    expect(calls).toEqual(["activate:1", "open:1", "remove:2"]);
   });
 
   test("replaces a Chrome 159+ Cmd+T tab whose opener is the tab you were on", async () => {
@@ -89,7 +91,7 @@ describe("handleNewTabCreated", () => {
         deps,
       );
       expect(intercepted).toBe(true);
-      expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+      expect(calls).toEqual(["activate:1", "open:1", "remove:2"]);
     }
   });
 
@@ -121,7 +123,7 @@ describe("handleNewTabCreated", () => {
   test("skips when webdriver/injection check rejects or allowNext is set", async () => {
     const automated = makeHarness({ canInject: async () => false });
     expect(await handleNewTabCreated(makeTab(), automated.deps)).toBe(false);
-    expect(automated.calls).toEqual([]);
+    expect(automated.calls).toEqual(["activate:1", "activate:2"]);
 
     const gated = makeHarness({ consumeAllowNext: () => true });
     expect(await handleNewTabCreated(makeTab(), gated.deps)).toBe(false);
@@ -138,7 +140,7 @@ describe("handleNewTabCreated", () => {
       return true;
     };
     expect(await handleNewTabCreated(makeTab(), navigated.deps)).toBe(false);
-    expect(navigated.calls).toEqual(["open:1"]);
+    expect(navigated.calls).toEqual(["activate:1", "open:1", "activate:2"]);
 
     const grouped = makeHarness();
     grouped.deps.openOverlay = async (tabId) => {
@@ -147,13 +149,13 @@ describe("handleNewTabCreated", () => {
       return true;
     };
     expect(await handleNewTabCreated(makeTab(), grouped.deps)).toBe(false);
-    expect(grouped.calls).toEqual(["open:1"]);
+    expect(grouped.calls).toEqual(["activate:1", "open:1", "activate:2"]);
   });
 
   test("keeps the new tab open if opening the overlay fails", async () => {
     const { deps, calls } = makeHarness({ openOverlay: async () => false });
     expect(await handleNewTabCreated(makeTab(), deps)).toBe(false);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["activate:1", "activate:2"]);
   });
 });
 

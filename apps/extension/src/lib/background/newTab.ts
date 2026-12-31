@@ -63,16 +63,19 @@ export const isBlankNewTabUrl = (
 ): boolean => (tab.pendingUrl || tab.url || "").startsWith("chrome://newtab");
 
 /**
- * True only for a foreground, standalone blank new tab that looks
- * user-initiated (Cmd+T / "+"). Background tabs and tabs inside a tab group
- * (used by browser-agent extensions) are skipped.
+ * True while a tab is still a blank New Tab outside any tab group. Tab groups
+ * are used by browser-agent extensions, so a grouped tab is theirs.
  */
-export const isUserNewTabCandidate = (tab: NewTabInfo): boolean => {
-  if (!isBlankNewTabUrl(tab)) return false;
-  if (!tab.active) return false;
-  if (tab.groupId != null && tab.groupId !== TAB_GROUP_ID_NONE) return false;
-  return true;
-};
+const isUntouchedNewTab = (tab: NewTabInfo): boolean =>
+  isBlankNewTabUrl(tab) &&
+  (tab.groupId == null || tab.groupId === TAB_GROUP_ID_NONE);
+
+/**
+ * True only for a foreground, untouched blank new tab that looks
+ * user-initiated (Cmd+T / "+"). Background tabs are skipped.
+ */
+export const isUserNewTabCandidate = (tab: NewTabInfo): boolean =>
+  Boolean(tab.active) && isUntouchedNewTab(tab);
 
 /**
  * Handles Chrome's tabs.onCreated event for Zen-style "+" interception.
@@ -107,21 +110,30 @@ export const handleNewTabCreated = async (
   const fromYou =
     newTab.openerTabId == null ? win.focused : newTab.openerTabId === prev.id;
   if (!fromYou) return false;
-  if (!(await deps.canInject(prev.id))) return false;
 
-  // Re-check before injecting: an extension may have already navigated or
+  // Re-check before switching: an extension may have already navigated or
   // grouped this tab right after tabs.create({}).
   const beforeOpen = await deps.getTab(newTab.id);
   if (!beforeOpen || !isUserNewTabCandidate(beforeOpen)) return false;
 
-  if (!(await deps.openOverlay(prev.id))) return false;
+  // Switch back first so the New Tab page disappears at once. Injecting into
+  // the hidden previous tab first kept the blank page up for 0.5-2s on
+  // Windows. Any later bail returns to the new tab.
+  await deps.activateTab(prev.id);
+  const newTabId = newTab.id;
+  const giveBack = async () => {
+    await deps.activateTab(newTabId).catch(() => {});
+    return false;
+  };
+  if (!(await deps.canInject(prev.id))) return giveBack();
+  if (!(await deps.openOverlay(prev.id))) return giveBack();
 
   // Final re-check right before closing in case the tab navigated or was
-  // grouped while the overlay was injecting into prev.
+  // grouped while the overlay was injecting into prev. It is in the
+  // background now, so it no longer counts as active.
   const latest = await deps.getTab(newTab.id);
-  if (!latest || !isUserNewTabCandidate(latest)) return false;
+  if (!latest || !isUntouchedNewTab(latest)) return giveBack();
 
-  await deps.activateTab(prev.id);
   await deps.removeTab(newTab.id);
   return true;
 };
