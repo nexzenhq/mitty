@@ -121,8 +121,18 @@ function send(
 ): Promise<Weather | null>;
 function send(msg: Message): Promise<unknown>;
 function send(msg: Message): Promise<unknown> {
-  return browser.runtime.sendMessage(msg);
+  // Once the extension reloads (turning off "Open on new tab" does that), a
+  // palette still open in this page is orphaned and sendMessage throws right
+  // away. Reject instead, so a caller like close() still finishes.
+  try {
+    return browser.runtime.sendMessage(msg);
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
+
+/** Fire-and-forget send: nothing waits on the reply or its failure. */
+const post = (msg: Message) => void send(msg).catch(() => {});
 
 /** Toggles the palette, creating it on the first call in this page. */
 export const startPalette = () => {
@@ -572,14 +582,14 @@ export const startPalette = () => {
     if (!pendingSave) return;
     window.clearTimeout(pendingSave.timer);
     const entry = { ...pendingSave.entry, at: Date.now() };
-    if (save) send({ type: "calcUsed", entry });
+    if (save) post({ type: "calcUsed", entry });
     pendingSave = undefined;
   }
 
   function finishTarget(learn: boolean) {
     if (!pendingTarget) return;
     window.clearTimeout(pendingTarget.timer);
-    if (learn) send({ type: "currencyUsed", to: pendingTarget.to });
+    if (learn) post({ type: "currencyUsed", to: pendingTarget.to });
     pendingTarget = undefined;
   }
 
@@ -669,7 +679,7 @@ export const startPalette = () => {
       // The typed-query row can run before its results arrive; its own
       // text is the query then, not the last one shown.
       const q = item.kind === "search" ? item.title : lastQuery;
-      send({ type: "used", item, q });
+      post({ type: "used", item, q });
     }
     if (action.id === "open" && item.id?.startsWith("mode:")) {
       closeMenu();
@@ -713,7 +723,7 @@ export const startPalette = () => {
     close({ silent: true });
     await send({ type: "act", item, action: action.id });
     // Fallback window: close it if the action didn't already.
-    if (IS_WINDOW) send({ type: "close" });
+    if (IS_WINDOW) post({ type: "close" });
   }
 
   // Enter or leave a one-source view, starting from `q` (empty by default).
@@ -801,7 +811,7 @@ export const startPalette = () => {
 
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ",") {
       e.preventDefault();
-      send({ type: "openSettings" });
+      post({ type: "openSettings" });
       close();
       return;
     }
@@ -1208,7 +1218,7 @@ export const startPalette = () => {
       selectionStart ?? q.length,
       selectionEnd ?? q.length,
     ];
-    send({ type: "saveDraft", draft: { q, scope, sel, range } });
+    post({ type: "saveDraft", draft: { q, scope, sel, range } });
     editingEvents?.abort();
     host.remove();
     host = null;
@@ -1227,7 +1237,7 @@ export const startPalette = () => {
     reclaimAt = 0;
     if (IS_WINDOW) {
       if (silent) return;
-      send({ type: "close" });
+      post({ type: "close" });
       return;
     }
     // Hand focus back only to a field the user was typing in; refocusing
