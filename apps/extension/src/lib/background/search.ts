@@ -90,7 +90,10 @@ export async function query(raw: string): Promise<Item[]> {
     q ? searchHistory(q, words).catch(none) : [],
     loadUsage(),
   ]);
-  const tabs = rawTabs.filter((t) => t.url && !t.url.startsWith(self));
+  // A blank New Tab is the one Mitty is replacing; never offer to switch to it.
+  const tabs = rawTabs.filter(
+    (t) => t.url && !t.url.startsWith(self) && !isNewTabUrl(t.url),
+  );
 
   if (!q) {
     warmHistory(); // for the first keystroke

@@ -55,6 +55,8 @@ const makeHarness = (overrides: Partial<NewTabDeps> = {}) => {
     },
     activateTab: async (tabId) => {
       calls.push(`activate:${tabId}`);
+      // Like Chrome: activating another tab sends the new tab to the background.
+      if (currentTab) currentTab = { ...currentTab, active: tabId === 2 };
     },
     removeTab: async (tabId) => {
       calls.push(`remove:${tabId}`);
@@ -75,13 +77,27 @@ describe("handleNewTabCreated", () => {
     const { deps, calls } = makeHarness();
     const intercepted = await handleNewTabCreated(makeTab(), deps);
     expect(intercepted).toBe(true);
-    expect(calls).toEqual(["open:1", "activate:1", "remove:2"]);
+    expect(calls).toEqual(["activate:1", "open:1", "remove:2"]);
   });
 
-  test("leaves background, opener-linked, grouped, and unfocused-window tabs alone", async () => {
+  test("replaces a Chrome 159+ Cmd+T tab whose opener is the tab you were on", async () => {
+    // Chrome can report the window as unfocused during a real Cmd+T.
+    for (const focused of [true, false]) {
+      const { deps, calls } = makeHarness({
+        getWindow: async () => ({ focused, type: "normal" }),
+      });
+      const intercepted = await handleNewTabCreated(
+        makeTab({ openerTabId: 1 }),
+        deps,
+      );
+      expect(intercepted).toBe(true);
+      expect(calls).toEqual(["activate:1", "open:1", "remove:2"]);
+    }
+  });
+
+  test("leaves background, grouped, and unfocused-window tabs alone", async () => {
     for (const tab of [
       makeTab({ active: false }),
-      makeTab({ openerTabId: 1 }),
       makeTab({ groupId: 7 }),
       makeTab({ pendingUrl: "https://derf.ardzero.com/applications" }),
     ]) {
@@ -89,6 +105,13 @@ describe("handleNewTabCreated", () => {
       expect(await handleNewTabCreated(tab, deps)).toBe(false);
       expect(calls).toEqual([]);
     }
+
+    // An opener outside this window: switched to first, then handed back.
+    const foreign = makeHarness();
+    expect(
+      await handleNewTabCreated(makeTab({ openerTabId: 99 }), foreign.deps),
+    ).toBe(false);
+    expect(foreign.calls).toEqual(["activate:99", "activate:2"]);
 
     const unfocused = makeHarness({
       getWindow: async () => ({ focused: false, type: "normal" }),
@@ -106,7 +129,7 @@ describe("handleNewTabCreated", () => {
   test("skips when webdriver/injection check rejects or allowNext is set", async () => {
     const automated = makeHarness({ canInject: async () => false });
     expect(await handleNewTabCreated(makeTab(), automated.deps)).toBe(false);
-    expect(automated.calls).toEqual([]);
+    expect(automated.calls).toEqual(["activate:1", "activate:2"]);
 
     const gated = makeHarness({ consumeAllowNext: () => true });
     expect(await handleNewTabCreated(makeTab(), gated.deps)).toBe(false);
@@ -123,7 +146,7 @@ describe("handleNewTabCreated", () => {
       return true;
     };
     expect(await handleNewTabCreated(makeTab(), navigated.deps)).toBe(false);
-    expect(navigated.calls).toEqual(["open:1"]);
+    expect(navigated.calls).toEqual(["activate:1", "open:1", "activate:2"]);
 
     const grouped = makeHarness();
     grouped.deps.openOverlay = async (tabId) => {
@@ -132,13 +155,13 @@ describe("handleNewTabCreated", () => {
       return true;
     };
     expect(await handleNewTabCreated(makeTab(), grouped.deps)).toBe(false);
-    expect(grouped.calls).toEqual(["open:1"]);
+    expect(grouped.calls).toEqual(["activate:1", "open:1", "activate:2"]);
   });
 
   test("keeps the new tab open if opening the overlay fails", async () => {
     const { deps, calls } = makeHarness({ openOverlay: async () => false });
     expect(await handleNewTabCreated(makeTab(), deps)).toBe(false);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["activate:1", "activate:2"]);
   });
 });
 
